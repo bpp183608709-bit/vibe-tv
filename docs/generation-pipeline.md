@@ -1,0 +1,341 @@
+# 消除阶段题目生成管道
+
+薄弱项立案后，如果"预置题 + 已生成题"凑不出一次消除所需的 5 道（2 中 + 1 难 + 2 易/中），
+由这条管道按主因线动态向 DeepSeek 要题；三道校验全过才写入正式题库，**全局可用**（决策 C）。
+
+管道的定位是**补位**，不是替代：1917 道预置题库一字未动，立案窗口、消除短窗、等级边界也一字未动。
+预置题够用时这条管道完全不会被触发。
+
+---
+
+## 一、一次生成的生命周期
+
+```
+① 判分事务提交
+   └─ grade.py / h5.py 在 with db.tx() 之外调用 trigger.after_answers()
+      └─ 任何异常都被吞掉并记日志：生成坏了不能回滚孩子的判分
+
+② 触发器 generation.trigger.check(学生, 节点)
+   ├─ 池子够 → sufficient，什么都不做
+   ├─ 已有在飞任务 → reuse_task（G1）
+   ├─ 本周已生成 ≥ 200 道 → budget_exceeded（G2）
+   └─ 否则 → 落一行 generation_task(status=pending)，带上缺口与已做题 ID 黑名单
+
+③ Worker（scripts/generation/worker.py，5 秒轮询，单并发）
+   pending → running → validating → done / failed
+   每轮按"当前还缺什么"重新组装 prompt，最多 3 次
+
+④ 三道校验（scripts/generation/validator.py）
+   答案自校验 → 难度初筛 → 3-gram 去重
+   ├─ 通过 → generated_question(status=active)，立即可被所有学生取到
+   └─ 3 次仍凑不齐 → failed + 兜底（该学生做过的预置题，只进本次会话）
+
+⑤ 事后监控（scripts/generation/monitor.py，每 6 小时）
+   usage_count ≥ 10 且 correct_rate < 0.10 或 > 0.95 → suspended，进人工复核队列
+   复核 passed → active；rejected → 永久下架
+```
+
+## 二、文件分工
+
+| 文件 | 职责 | 明确不做什么 |
+|---|---|---|
+| `scripts/generation/config.py` | 读 `config/generation.yaml`，启动时校验必需键 | 不写类型体操（值保持标量/dict） |
+| `scripts/generation/store.py` | 唯一的 SQL 出口：任务、生成题、账本、池子、缺口 | 不判断业务（不决定要不要生成） |
+| `scripts/generation/trigger.py` | 判断"够不够"，落任务（G0/G1/G2） | 不调模型、不写题 |
+| `scripts/generation/prompt_builder.py` | 纯函数组装 prompt，按固定顺序截断 | 不读库、不看时钟（P1） |
+| `scripts/generation/deepseek.py` | HTTP 传输，方法 B 的二次求解 | 不重试（重试由 Worker 计数） |
+| `scripts/generation/validator.py` | 三道关的纯函数判断 | 不取比对语料（Worker 取） |
+| `scripts/generation/worker.py` | 编排：认领、重试、入库、兜底、状态日志 | 不决定阈值（全都来自 config） |
+| `scripts/generation/monitor.py` | 事后扫描、复核状态迁移 | 不参与作答链路（R1） |
+| `scripts/generation/review_cli.py` | 人工复核的命令行 | 不写复核理由（只有 passed/rejected） |
+| `scripts/generation/session.py` | 学生端视图：ready / partial / preparing | 不泄露任何来源信息（S1） |
+
+`scripts/` 放在仓库根而不是 `knowledge-eval/` 里：服务端运行时（`server/app/api.py`、
+`grade.py`、`h5.py`）要 import 它，跟着 `server/` 的可导入路径走。
+
+## 三、触发点与三道硬约束
+
+触发点在**判分/录错题事务提交之后**，两处：
+
+- `server/app/grade.py`：电视端交卷判分后，按本次涉及的 topic 逐个触发；
+- `server/app/h5.py`：家长录纸质错题后触发（纸面错题也会立案）。
+
+两处都放在 `with db.tx()` 之外，理由有两条：触发要读薄弱项行，行在事务里还不存在；
+入队失败必须不能把孩子的判分回滚。
+
+| 约束 | 含义 | 落点 |
+|---|---|---|
+| **G0** | 生成题算可用题，池子全局共享 | `trigger.available_questions()` 是唯一实现，触发器与 Worker 共用 |
+| **G1** | 同学生同薄弱项同时只允许一个在飞任务 | 先查 `active_task()`，再由 `generation_task.active_key` 的唯一索引兜底（并发下另一路插不进来） |
+| **G1b** | 30 天内同节点同线同难度的生成题摘要注入 prompt | `store.recent_generated_summaries()`，`ORDER BY created_at DESC` |
+| **G2** | 单学生单自然周 ≤ 200 道 | `store.weekly_generated()` 数**已落库的生成题行数**，不是"请求次数" |
+
+`need_count` 恒为 5：一次消除的量。缺口只影响中/难的配比，不影响总量——凑 5 道是这条管道的
+唯一目标，"多给几道备着"没有意义，孩子只做 5 道。
+
+## 四、队列：数据库任务表 + 轮询
+
+这台机器上没有 Redis / RabbitMQ / Celery（`server/requirements.txt` 明确要求依赖表短），
+装一个只为放十几条任务不值当。所以队列就是 `generation_task` 表本身：
+
+- 每 5 秒查一条 `status='pending'`，`ORDER BY created_at` 取最早；
+- 认领是一条带条件的 UPDATE（`WHERE task_id=? AND status='pending'`），改到行的才算认领成功，
+  多 Worker 并发也不会重复处理；
+- 单 Worker 串行处理：同时调 API 只会触发限流；
+- 任务总时限 120 秒（含所有重试），超时记 `timeout` 后走兜底；
+- Worker 崩溃后 `running` 超过 5 分钟自动回退 `pending`，**只回退一次**（`reclaims` 列），防止
+  "崩—回退—再崩"的死循环。
+
+**Q1 优雅关闭**：收到 SIGTERM / SIGINT 只置位 `_stop`，当前任务跑完再退出，不打断在途调用，
+也不丢中间状态（每条状态变更都已经落库）。轮询睡眠是 0.2 秒一段的可中断短睡，不会等满 5 秒。
+
+**Q2 状态日志**：每次状态变更一行，字段固定，便于 grep 与事后对时间线：
+
+```
+task_state task=<id> status=running at=2026-11-22 09:00:00 elapsed=0.0 error=-
+task_state task=<id> status=validating at=... elapsed=0.0 error=-
+task_state task=<id> status=done at=... elapsed=3.2 error=-
+```
+
+## 五、三道校验关
+
+### 5.1 答案自校验（V1）
+
+| 科目 | 方法 A（优先） | 边界 |
+|---|---|---|
+| 数学 | 题干**恰好**含一个可解析算式时用 `Fraction` 验算 | 题干是"一个数的 3/4 是 12，求这个数"这种就落到方法 B；硬猜算式比不猜更危险 |
+| 英语 | 只认"用所给词的适当形式填空"，用词形规则表判定 | 不规则词（`_IRREGULAR`）只认表内形式，否则 `goed` 会被"加 ed"这条规则放行 |
+| 其余 | 一律方法 B | — |
+
+方法 B 是让模型**不看原答案**重解一遍（`DeepSeekClient.solve`），两答案归一化后比对。
+方法 A 通过直接放行；仅方法 B 通过记 `llm_only` 标记（`verify_flags` 里），
+供事后比较"仅 LLM 校验的题正确率是否显著低于规则验算的题"。方法 A、B 都不可用时**不放行**。
+
+### 5.2 难度初筛（V2）
+
+阈值全部来自 `config/generation.yaml` 的 `validation.difficulty.*`，满足 `min_rules_passed`
+（默认 2）条即通过：
+
+| 难度 | 判据 |
+|---|---|
+| 易 | 题干 ≤ 50 字；步骤标记 ≤ 1 且无多小问；无干扰词；数字简单 |
+| 中 | 50—150 字；2—3 个步骤标记（或 1 个 + 多小问）；有干扰词或易混词；数字不算简单 |
+| 难 | ≥ 100 字或多小问；≥ 3 步（或 2 步 + 多小问）；有易混点或逆向；≥ 2 个数字且不简单 |
+
+某一轮因"难度标注与题干不符"被拒的比例超过 `difficulty_fail_retry_ratio`（0.5）时，
+**下一次重试的 prompt 追加一段难度锚点校正**（`prompt_builder.ANCHOR_FIX`）：要求先按字数与
+步骤数定难度、再写题干。首轮不加这段——首轮就加等于预设模型一定会标错。
+
+### 5.3 相似度去重（V3 / V4）
+
+3-gram 字符 Jaccard，`≥ similarity_threshold`（0.7）判重复。比对对象四个：
+
+1. 该学生在该节点下已做过的题（`exclude_question_ids`，落任务时冻结）；
+2. 本次批次内已通过的题（边入库边进语料，一个批次里不会出现两道相似的）；
+3. 该节点下全部预置题；
+4. 该节点下**全部状态**的生成题（含 `suspended` 与 `rejected`）——跨学生（T6b），
+   这是决策 C 的关键：挂起/下架不等于删除，题干还留在库里的意义就是别再有人造同一道。
+
+对象 3、4 由 `store.node_corpus()` 一次取齐；对象 4 的查询走 `idx_generated_node_status`，
+V4 要求的"不得全表扫描"由测试直接看 `EXPLAIN QUERY PLAN` 断言。
+
+## 六、Prompt 与成本
+
+- 模型 `deepseek-chat`，单次调用 `max_tokens=30000`（`api.max_tokens`）；
+- prompt 输入上限 8000 token（`api.prompt_token_limit`），按 **已做题摘要 → 已有题摘要 → 主因线描述**
+  的顺序截断（P2）；主因线最后动，因为它是"这道题为什么生成"的根；
+- 注入的题干按 `prompt.stem_summary_chars`（50 字）截断，不把 150 字原题塞进去；
+- 已做题摘要最多 15 条、已有题摘要最多 15 条（`prompt.max_*_summaries`）；
+- token 估算用上界公式（CJK 1.5 token/字、其余 0.25 token/字符），确定性、不依赖分词器；
+  连模板本身都放不下时抛 `PromptTooLong`，任务记 `prompt_too_long` 并降级——宁可失败，
+  也不发一个必然被 API 拒绝的请求。
+
+成本上限是硬约束：单学生单自然周 200 道，到达即 `budget_exceeded`，不自动放宽。
+自然周固定周一 00:00 起（`store.week_start`），不放在配置里——换起点只会让"本周"没法对账。
+
+## 七、可见性（S1 / S2）
+
+`scripts/generation/session.py` 是学生端唯一出口，它按构造去信息，而不是"记得别带上"：
+
+- 返回字段只有 `key / stem / type / options`（+ `status` / `message`）；
+- `FORBIDDEN = ("source", "generated", "candidate", "review", "suspended")`，
+  测试对**序列化后的 JSON**做断言（T8）；
+- 生成任务未完成时先给已有的题（`partial`），页面显示通用 loading；一道都没有时返回
+  `{"status": "preparing", "message": "该知识点练习准备中，请稍后再试"}`——固定话术，
+  不暴露"正在生成"；
+- 生成一旦落库，下一次调用自动带上新题，没有"补齐"这一步：会话不落表，每次都从
+  「预置题 + 全局可用生成题 + 本次兜底复习题」重新推演。
+
+对外只有两个路由（`server/app/api.py`，都在 `TV_POST_ROUTES` 里）：
+
+```
+POST /v1/elimination/start   {device_id, topic_id}          → {status, questions[, message]}
+POST /v1/elimination/answer  {device_id, topic_id, key, chosen} → {correct}
+```
+
+## 八、事后监控与人工复核（决策 C 的补偿机制）
+
+决策 C 是"校验通过即入正式题库、全局可用、不设抽检前置"。代价是错的题会先被孩子做到，
+补偿手段只有这一条：等它被用够了，再从数据里把异常的挑出来。
+
+- **频率**：每 6 小时一次（`monitor.interval_hours`），`--loop` 常驻或 `--once` 单跑；
+- **门槛**：`usage_count ≥ min_usage`（10）才判。一道题被两个人做对不能说明什么；
+- **两端都算异常**：正确率 < 0.10，或 > 0.95。太易的题会占掉消除短窗的名额，一样该下架；
+- **幂等**（R3）：`UPDATE ... WHERE status='active' AND suspended_at IS NULL`，
+  两次扫描只有一次改到，复核队列里不会出现两条；
+- **不可逆**（R2）：`rejected` 之后再想恢复直接报错，不是靠调用方自觉；
+- **不阻塞**（R1）：扫描只改 `status`，不参与作答链路。
+
+正确率不是实时累加的（R4）：作答只往 `generation_attempt` 写一行，`usage_count` /
+`correct_count` / `correct_rate` 由 `monitor.refresh_counters()` 在每次扫描前从账本重算一遍。
+
+复核流程：
+
+```bash
+python -m scripts.generation.review_cli --list              # 队列
+python -m scripts.generation.review_cli --show gen-01J...    # 全文 + 最近 10 条作答
+python -m scripts.generation.review_cli --pass gen-01J...    # 题目无误 → active
+python -m scripts.generation.review_cli --reject gen-01J...  # 题目有误 → rejected（永久）
+```
+
+## 九、配置说明
+
+所有阈值都在 `config/generation.yaml`，改这里不改代码。加载器 `scripts/generation/config.py`
+只支持本项目用到的 YAML 子集：两层映射、标量、行内注释；写列表或锚点会直接报错，而不是猜
+（服务器 `.venv` 里没有 PyYAML，而 `server/requirements.txt` 要求依赖表短）。
+
+| 键 | 默认 | 调大的后果 | 调小的后果 |
+|---|---|---|---|
+| `api.max_tokens` | 30000 | 单次更贵，容易撞输出上限 | 一次生成不出 5 道题，重试变多 |
+| `api.prompt_token_limit` | 8000 | prompt 更长、更准，但更贵 | 主因线描述先被截断，题目容易跑偏 |
+| `api.timeout_seconds` | 90 | 慢连接不失败，但任务时限 120 秒会先到 | 正常请求也可能被判超时 |
+| `queue.task_timeout_seconds` | 120 | 单任务占住 Worker 更久 | 三次重试跑不完就降级 |
+| `queue.running_stale_seconds` | 300 | 崩溃的任务回退更慢 | 正常的长任务会被误回退 |
+| `queue.max_attempts` | 3 | 违反 V5 的成本上限 | 更容易降级到复习题 |
+| `budget.weekly_question_limit` | 200 | 花钱更多 | 提前降级 |
+| `validation.similarity_threshold` | 0.7 | 放过更多近似的题 | 正常题被误判重复 |
+| `validation.min_rules_passed` | 2 | 难度初筛更严，重试变多 | 难度标注形同虚设 |
+| `validation.difficulty.*` | 50/50/150/100 | — | — |
+| `validation.difficulty_fail_retry_ratio` | 0.5 | 很少触发锚点校正 | 一动就加校正段落 |
+| `monitor.min_usage` | 10 | 坏题流通更久 | 少量样本就判异常，误伤正常题 |
+| `monitor.low/high_correct_rate` | 0.10 / 0.95 | 更少题进复核 | 复核队列变长 |
+| `prompt.stem_summary_chars` | 50 | prompt 更长 | 摘要太短，模型看不出"别撞哪道题" |
+| `prompt.max_exclude_summaries` | 15 | 挤掉别的段落 | 重复率高 |
+
+## 十、运维手册
+
+### 10.1 启动
+
+```bash
+# Worker（常驻）
+.venv/bin/python -m scripts.generation.worker
+.venv/bin/python -m scripts.generation.worker --once     # 只跑一轮，调试用
+
+# 监控（单跑 / 常驻）
+.venv/bin/python -m scripts.generation.monitor
+.venv/bin/python -m scripts.generation.monitor --loop
+```
+
+两个进程都需要 `DEEPSEEK_API_KEY`（Worker 需要，监控不需要）。密钥只从环境变量读，不落盘。
+systemd unit 参考 `wrong-quiz-generation-worker.service`（见 10.6），**本轮未安装到生产**。
+
+### 10.2 查任务状态
+
+```sql
+-- 队列里有什么
+SELECT task_id, student_id, diagnostic_node_id, status, attempt, created_at, error
+FROM generation_task WHERE status IN ('pending','running') ORDER BY created_at;
+
+-- 某个学生本周生成了多少道（预算口径）
+SELECT COUNT(*) FROM generated_question g JOIN generation_task t ON t.task_id = g.task_id
+WHERE t.student_id = ? AND g.created_at >= ?;
+
+-- 最近失败的任务与原因
+SELECT task_id, diagnostic_node_id, error, finished_at
+FROM generation_task WHERE status = 'failed' ORDER BY finished_at DESC LIMIT 20;
+
+-- 复核队列
+SELECT question_id, usage_count, correct_rate, suspended_at
+FROM generated_question WHERE status = 'suspended' ORDER BY suspended_at;
+```
+
+### 10.3 处理 failed 任务
+
+`error` 字段是分号分隔的原因串，按 `;` 拆开看。注意 `status='done'` 的任务也可能带 `error`——
+那是被拒题目的原因记录（"5 道里 2 道是 duplicate"），不影响任务成功。
+
+| 原因 | 含义 | 处理 |
+|---|---|---|
+| `answer_conflict` | 方法 A/B 判答案不对 | 正常现象。同一节点连续多次都是它，看是不是该节点的题本来就难验算 |
+| `difficulty_mismatch` | 难度标注与题干特征不符 | 正常现象。整轮都这样会自动加锚点校正；长期偏高则调 `validation.difficulty.*` |
+| `duplicate` | 与已有题相似度 ≥ 0.7 | 说明池子已经被覆盖，可以检查是不是把阈值调得太松 |
+| `api_timeout` / `http_5xx` | 网络或上游 | 可重试的错误 Worker 自己会重试，到 3 次为止 |
+| `missing_api_key` | 没配密钥 | 配 `DEEPSEEK_API_KEY` 再启 Worker |
+| `prompt_too_long` | 8000 token 也装不下 | 调小 `prompt.max_*_summaries` 或 `stem_summary_chars` |
+| `timeout` | 任务总时限 120 秒到 | 上游慢，或 `max_attempts` 太大 |
+
+failed 之后不需要人工重跑：任务已经释放 `active_key`，该学生下次判分时会重新触发。
+想立刻补一轮，直接手工插一条 pending 任务（`active_key` 必须为空）。
+
+### 10.4 执行人工复核
+
+见第八节的四条命令。判定标准：`--show` 看题干、答案、解析、最近 10 条作答——如果作答记录里
+明明是正确答案却被判错，就是题有问题，`--reject`；如果错的人都错在同一个地方而题干确实有
+歧义，也是 `--reject`；如果错的五花八门、答案本身没错，是学生群体特殊，`--pass`。
+
+### 10.5 调监控阈值
+
+改 `config/generation.yaml` 的 `monitor.*` 后重启监控进程即可，不需要迁移。
+注意 `min_usage` 是硬门槛：一次扫不到就永远不会扫到，所以**调大**比调小安全。
+
+### 10.6 systemd unit 参考（未安装）
+
+```ini
+[Unit]
+Description=wrong-quiz generation worker
+After=network-online.target mysql.service
+[Service]
+WorkingDirectory=/opt/wrong-quiz
+EnvironmentFile=/opt/wrong-quiz/deploy/generation.env   # DEEPSEEK_API_KEY=...
+ExecStart=/opt/wrong-quiz/.venv/bin/python -m scripts.generation.worker
+Restart=always
+KillSignal=SIGTERM
+TimeoutStopSec=180
+[Install]
+WantedBy=multi-user.target
+```
+
+`TimeoutStopSec` 要大于 `queue.task_timeout_seconds`，否则优雅关闭会被 systemd 强杀。
+
+## 十一、数据库
+
+三张表，与既有 `gen_task` **不合并**：那张表是为模板生成留的（`route ENUM('template')` 是防合流的
+CHECK），语义、状态机、复核流程都不一样。
+
+| 表 | 作用 | 关键约束 |
+|---|---|---|
+| `generation_task` | 队列本身 | `active_key UNIQUE`（G1 的最后一道锁，终态置 NULL 释放） |
+| `generated_question` | 全局题库 | `source CHECK (source='generated')`——兜底复习题只进会话，进不了这张表；`idx_generated_node_status` 服务于 V4 |
+| `generation_attempt` | 生成题的作答账本 | 不复用 `quiz_answer`：后者的外键指向 `question.id`（自增整数），生成题只有字符串 id |
+
+迁移：
+
+```bash
+mysql quiz < server/db/migrate-2026-11-22-generation.sql    # 全是 CREATE TABLE IF NOT EXISTS
+```
+
+**本轮未在生产执行**。上线前必须先跑这条迁移，否则 `trigger` 会抛异常（被吞掉，功能静默失效）。
+
+## 十二、已知限制（如实）
+
+1. **没有真实调用过 DeepSeek**。本轮没有 `DEEPSEEK_API_KEY`，所有测试都用 mock。prompt 的实际
+   产出质量（5 道题的难度分布、答案正确率、题干自然度）未经验证，第一次上线应先小样本观察。
+2. **方法 A 覆盖有限**：数学只认题干里恰好一个算式，英语只认"用所给词适当形式填空"，
+   其余全靠方法 B。等于说大部分题的答案正确性依赖模型自己给自己判卷，`llm_only` 标记就是给
+   这件事留的账。
+3. **会话不落表**：每次调用重新推演，"本次会话"的边界只有 (学生, 节点)。同一节点隔几天再来
+   仍是同一批题（已答过的不再出现）。对 5 道题的短窗来说这个近似够用。
+4. **兜底复习题存在任务行里**（`generation_task.fallback_questions`），不是独立表。好处是不用
+   第四张表，代价是只保留最近一次失败任务的那批题。
+5. **单 Worker**。多 Worker 时认领靠带条件的 UPDATE 仍然安全，但没有做过压测。
+6. **`stem_len` 不更新**：生成题的 `stem` 长度没有单独列，难度初筛实时算，不影响判断。

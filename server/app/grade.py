@@ -19,12 +19,15 @@ from __future__ import annotations
 
 import datetime
 import json
+import logging
 import re
 import unicodedata
 from fractions import Fraction
 
 from server.app import limits, mastery, ticket
 from server.app.ids import new_ulid
+
+log = logging.getLogger(__name__)
 
 
 class GradeError(Exception):
@@ -243,6 +246,22 @@ def _existing_ticket(db, session_id: str) -> dict | None:
     return db.query_one("SELECT * FROM ticket WHERE session_id = ?", (session_id,))
 
 
+def _fire_generation(db, device_id: str, topic_ids, now_iso: str) -> None:
+    """Hand the newly opened weaknesses to the generation pipeline, after the transaction commits.
+
+    Deliberately not inside the transaction: a failure to enqueue a generation task must never roll
+    back a child's grade, and the pipeline has its own retry story. Deliberately after the commit:
+    the trigger reads the weakness row, which does not exist until this transaction ends.
+    """
+    try:
+        from scripts.generation import trigger as generation_trigger
+
+        generation_trigger.after_answers(db, device_id=device_id, topic_ids=topic_ids,
+                                         now_iso=now_iso)
+    except Exception:  # noqa: BLE001 - generation is an optimisation; grading is the product
+        log.exception("generation_trigger_failed device=%s", device_id)
+
+
 def grade_session(
     db,
     *,
@@ -430,6 +449,11 @@ def grade_session(
             " ticket_jti = ? WHERE id = ?",
             (score, 1 if passed else 0, award_ms, ticket_row["jti"] if ticket_row else None, session_id),
         )
+
+    # Weaknesses may have just opened inside that transaction; ask for top-up questions now that
+    # the rows are committed and visible.
+    _fire_generation(db, device_id, sorted({int(questions[qid]["topic_id"]) for qid in question_ids}),
+                     now_iso)
 
     ticket_text = None
     if ticket_row is not None:

@@ -681,3 +681,91 @@ CREATE TABLE gen_task (
   CONSTRAINT fk_gen_device FOREIGN KEY (device_id) REFERENCES device (id),
   CONSTRAINT fk_gen_topic  FOREIGN KEY (topic_id)  REFERENCES topic (id)
 ) ENGINE=InnoDB;
+
+-- ---------------------------------------------------------------------------
+-- 消除阶段的按需生成（docs/generation-pipeline.md）
+--
+-- 与上面的 `gen_task` 不是一回事，也不合并：`gen_task` 是"边玩边补相似题"的模板产线，按
+-- (device, topic, level) 一次请求一条；这里按 (device, weakness) 一条，跟着薄弱项的生命周期走，
+-- 字段（主因线、排除题、复发计数）与那条产线互不相交。`gen_task.route` 的 CHECK 就是为了防止
+-- 两条产线悄悄合流，这里不绕过它。
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE generation_task (
+  task_id            VARCHAR(64)       NOT NULL,
+  student_id         CHAR(26)          NOT NULL,     -- device.id：一台电视一个孩子
+  diagnostic_node_id VARCHAR(24)       NOT NULL,     -- topic.code
+  weakness_id        CHAR(26)          NOT NULL,     -- weakness.weakness_id
+  primary_causes     JSON              NOT NULL,     -- 立案时冻结的主因线，最多两条
+  need_count         INT               NOT NULL,
+  need_medium        INT               NOT NULL,
+  need_hard          INT               NOT NULL,
+  exclude_question_ids JSON            NOT NULL,     -- 该学生在本节点做过的题（预置 code + 生成 id）
+  status             VARCHAR(16)       NOT NULL DEFAULT 'pending',
+  attempt            INT               NOT NULL DEFAULT 0,
+  -- Worker 崩溃后回退 pending 的次数，最多 1 次，防止死循环。
+  reclaims           INT               NOT NULL DEFAULT 0,
+  -- G1 的数据库侧保证：在飞时 = '<student>|<weakness>'，终态清空。唯一索引允许多个 NULL，
+  -- 所以"同一学生同一薄弱项同时只允许一个在飞任务"由库来保证，而不只是靠代码自觉。
+  active_key         VARCHAR(100)      NULL,
+  -- 兜底复习题（仅当前学生可见，永不写入 generated_question）。
+  fallback_questions JSON              NULL,
+  error              TEXT              NULL,
+  created_at         DATETIME          NOT NULL,
+  started_at         DATETIME          NULL,
+  finished_at        DATETIME          NULL,
+  PRIMARY KEY (task_id),
+  UNIQUE KEY uk_generation_active (active_key),
+  KEY idx_generation_status (status, created_at),
+  KEY idx_generation_student_week (student_id, created_at),
+  KEY idx_generation_node (diagnostic_node_id, student_id)
+) ENGINE=InnoDB;
+
+-- 生成题的正式题库。决策 C：status='active' 即全局可用，不等人工抽检；质量靠事后监控兜。
+CREATE TABLE generated_question (
+  question_id        VARCHAR(64)       NOT NULL,     -- 'gen-<ULID>'，与 question.code 同一字符串键空间
+  task_id            VARCHAR(64)       NOT NULL,
+  diagnostic_node_id VARCHAR(24)       NOT NULL,
+  ability_tag        VARCHAR(32)       NOT NULL,
+  difficulty         TINYINT UNSIGNED  NOT NULL,     -- 1/2/3，与 question.difficulty 同刻度
+  question_type      VARCHAR(16)       NOT NULL,     -- choice / fill / judge
+  stem               TEXT              NOT NULL,
+  options            JSON              NULL,
+  correct_answer     TEXT              NOT NULL,
+  explanation        TEXT              NULL,
+  -- 只允许 'generated'：兜底用的复习题标 source=review，只进该学生的本次消除会话，
+  -- 不写这张表。约束放在库里而不是只靠代码自觉——否则降级路径迟早会把预置题灌成"生成题"。
+  source             VARCHAR(16)       NOT NULL DEFAULT 'generated',
+  status             VARCHAR(16)       NOT NULL DEFAULT 'active',   -- active / suspended / rejected
+  verify_flags       JSON              NULL,         -- {method, llm_only, difficulty_hits}
+  usage_count        INT               NOT NULL DEFAULT 0,
+  correct_count      INT               NOT NULL DEFAULT 0,
+  correct_rate       DECIMAL(5,4)      NULL,
+  created_at         DATETIME          NOT NULL,
+  suspended_at       DATETIME          NULL,
+  reviewed_at        DATETIME          NULL,
+  review_result      VARCHAR(16)       NULL,         -- passed / rejected
+  PRIMARY KEY (question_id),
+  CONSTRAINT ck_generated_source CHECK (source = 'generated'),
+  -- V4：去重比对对象 4 的查询必须走这条索引，不得全表扫描。
+  KEY idx_generated_node_status (diagnostic_node_id, status),
+  KEY idx_generated_cell (diagnostic_node_id, ability_tag, difficulty, status),
+  KEY idx_generated_task (task_id),
+  KEY idx_generated_monitor (status, usage_count, correct_rate)
+) ENGINE=InnoDB;
+
+-- 生成题的作答账本。`quiz_answer` 收不了它们：那张表的外键指向 question.id（自增整数），
+-- 生成题只有字符串 id。usage_count / correct_count 由 monitor 从这里异步汇总（R4）。
+CREATE TABLE generation_attempt (
+  id          CHAR(26)      NOT NULL,
+  question_id VARCHAR(64)   NOT NULL,
+  device_id   CHAR(26)      NOT NULL,
+  chosen      VARCHAR(64)   NULL,
+  is_correct  TINYINT(1)    NOT NULL DEFAULT 0,
+  answered_at DATETIME      NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_generation_attempt_question (question_id, answered_at),
+  KEY idx_generation_attempt_device (device_id, answered_at),
+  CONSTRAINT fk_gattempt_question FOREIGN KEY (question_id)
+    REFERENCES generated_question (question_id) ON DELETE CASCADE
+) ENGINE=InnoDB;

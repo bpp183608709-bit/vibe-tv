@@ -1,0 +1,60 @@
+# 消除阶段生成管道的全部可配置参数。
+#
+# 改这里，不改代码。加载器是 scripts/generation/config.py，只支持本项目用到的 YAML 子集：
+# 两层映射、标量、行内注释。不要在这里写列表或锚点——加载器会直接报错，而不是猜。
+#
+# 数值来自任务规格，除非注明来源。调阈值请连同 docs/generation-pipeline.md 一起改。
+
+api:
+  model: deepseek-chat
+  base_url: https://api.deepseek.com
+  # 密钥不落盘：只认这个环境变量名。
+  api_key_env: DEEPSEEK_API_KEY
+  max_tokens: 30000
+  # Prompt 输入上限。超出按「已做题摘要 → 已有题摘要 → 主因线描述」顺序截断。
+  prompt_token_limit: 8000
+  temperature: 0.7
+  timeout_seconds: 90
+
+queue:
+  poll_seconds: 5
+  # 单个任务的总时限（含所有重试）。超时即 failed + 兜底。
+  task_timeout_seconds: 120
+  # running 超过这个时长视为 Worker 崩溃，回退 pending 一次。
+  running_stale_seconds: 300
+  max_reclaim: 1
+  # 首次 + 2 次重试。超过即降级，不允许无限重试。
+  max_attempts: 3
+
+budget:
+  # 单学生单自然周最多生成多少道题。硬上限，不自动放宽。
+  # 自然周的边界固定是周一 00:00（store.week_start），不在这里配——它跟预算没有关系，
+  # 换一个起点只会让"本周"这个词变得没法对账。
+  weekly_question_limit: 200
+
+validation:
+  # 3-gram Jaccard 阈值，达到即判重复。
+  similarity_threshold: 0.7
+  ngram: 3
+  # 难度初筛：满足任意 N 条即通过。
+  min_rules_passed: 2
+  difficulty:
+    easy_max_stem: 50
+    medium_min_stem: 50
+    medium_max_stem: 150
+    hard_min_stem: 100
+  # 难度标注不通过率超过这个比例时，下一次重试的 prompt 会追加一段难度锚点校正。
+  difficulty_fail_retry_ratio: 0.5
+
+monitor:
+  interval_hours: 6
+  # 少于这个使用次数不判异常——决策 C 的代价，写明在文档里。
+  min_usage: 10
+  low_correct_rate: 0.10
+  high_correct_rate: 0.95
+
+prompt:
+  # 注入 prompt 的题干摘要长度（已做过的题、题库已有题都按这个截断）。
+  stem_summary_chars: 50
+  max_exclude_summaries: 15
+  max_existing_summaries: 15

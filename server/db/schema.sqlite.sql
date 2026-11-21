@@ -524,3 +524,76 @@ CREATE TABLE gen_task (
 );
 CREATE INDEX idx_gen_queued ON gen_task (status, created_at);
 CREATE INDEX idx_gen_topic  ON gen_task (device_id, topic_id, status);
+
+-- ---------------------------------------------------------------------------
+-- 消除阶段的按需生成（MySQL 侧见 schema.sql 同名三表；类型按 SQLite 取最近等价物）
+-- ---------------------------------------------------------------------------
+CREATE TABLE generation_task (
+  task_id            TEXT    NOT NULL,
+  student_id         TEXT    NOT NULL,
+  diagnostic_node_id TEXT    NOT NULL,
+  weakness_id        TEXT    NOT NULL,
+  primary_causes     TEXT    NOT NULL,               -- JSON array
+  need_count         INTEGER NOT NULL,
+  need_medium        INTEGER NOT NULL,
+  need_hard          INTEGER NOT NULL,
+  exclude_question_ids TEXT  NOT NULL,               -- JSON array
+  status             TEXT    NOT NULL DEFAULT 'pending'
+                       CHECK (status IN ('pending','running','validating','done','failed')),
+  attempt            INTEGER NOT NULL DEFAULT 0,
+  reclaims           INTEGER NOT NULL DEFAULT 0,
+  active_key         TEXT    NULL,
+  fallback_questions TEXT    NULL,                   -- JSON array, 仅当前学生可见
+  error              TEXT    NULL,
+  created_at         TEXT    NOT NULL,
+  started_at         TEXT    NULL,
+  finished_at        TEXT    NULL,
+  PRIMARY KEY (task_id),
+  UNIQUE (active_key)
+);
+CREATE INDEX idx_generation_status ON generation_task (status, created_at);
+CREATE INDEX idx_generation_student_week ON generation_task (student_id, created_at);
+CREATE INDEX idx_generation_node ON generation_task (diagnostic_node_id, student_id);
+
+CREATE TABLE generated_question (
+  question_id        TEXT    NOT NULL,
+  task_id            TEXT    NOT NULL,
+  diagnostic_node_id TEXT    NOT NULL,
+  ability_tag        TEXT    NOT NULL,
+  difficulty         INTEGER NOT NULL,
+  question_type      TEXT    NOT NULL,
+  stem               TEXT    NOT NULL,
+  options            TEXT    NULL,                   -- JSON array
+  correct_answer     TEXT    NOT NULL,
+  explanation        TEXT    NULL,
+  source             TEXT    NOT NULL DEFAULT 'generated'
+                       CHECK (source = 'generated'),   -- review 题只进会话，不进本表
+  status             TEXT    NOT NULL DEFAULT 'active'
+                       CHECK (status IN ('active','suspended','rejected')),
+  verify_flags       TEXT    NULL,                   -- JSON object
+  usage_count        INTEGER NOT NULL DEFAULT 0,
+  correct_count      INTEGER NOT NULL DEFAULT 0,
+  correct_rate       REAL    NULL,
+  created_at         TEXT    NOT NULL,
+  suspended_at       TEXT    NULL,
+  reviewed_at        TEXT    NULL,
+  review_result      TEXT    NULL,
+  PRIMARY KEY (question_id)
+);
+CREATE INDEX idx_generated_node_status ON generated_question (diagnostic_node_id, status);
+CREATE INDEX idx_generated_cell ON generated_question (diagnostic_node_id, ability_tag, difficulty, status);
+CREATE INDEX idx_generated_task ON generated_question (task_id);
+CREATE INDEX idx_generated_monitor ON generated_question (status, usage_count, correct_rate);
+
+CREATE TABLE generation_attempt (
+  id          TEXT NOT NULL,
+  question_id TEXT NOT NULL,
+  device_id   TEXT NOT NULL,
+  chosen      TEXT NULL,
+  is_correct  INTEGER NOT NULL DEFAULT 0,
+  answered_at TEXT NOT NULL,
+  PRIMARY KEY (id),
+  FOREIGN KEY (question_id) REFERENCES generated_question (question_id) ON DELETE CASCADE
+);
+CREATE INDEX idx_generation_attempt_question ON generation_attempt (question_id, answered_at);
+CREATE INDEX idx_generation_attempt_device ON generation_attempt (device_id, answered_at);

@@ -9,6 +9,8 @@
     POST /v1/heartbeat           "still here", plus the viewing time the server cannot see itself
     POST /v1/quiz/next           serve one group
     POST /v1/quiz/{id}/grade     grade it, maybe hand back a signed ticket
+    POST /v1/elimination/start   the five questions for a weakness (never says where they came from)
+    POST /v1/elimination/answer  grade one of those five
 
     GET  /                       the parent page (server/web/)
     POST /v1/h5/pair             swap a code for a cookie
@@ -117,6 +119,19 @@ def build_signer():
         file=sys.stderr,
     )
     return ticket.HmacSigner(b"development-only-secret-32-bytes!!")
+
+
+_GENERATION_CONFIG = None
+
+
+def generation_config():
+    """Loaded once, lazily: every route but the two elimination ones works without the file."""
+    global _GENERATION_CONFIG
+    if _GENERATION_CONFIG is None:
+        from scripts.generation.config import load
+
+        _GENERATION_CONFIG = load()
+    return _GENERATION_CONFIG
 
 
 class Api:
@@ -280,6 +295,45 @@ class Api:
         state["day_key"] = day_key
         return state
 
+    # ---- 消除会话 --------------------------------------------------------
+    #
+    # S1: these two responses must never contain a word about where a question came from. The view
+    # itself lives in `scripts/generation/session.py`, which strips by construction rather than by
+    # remembering to; the tests assert on the serialised JSON.
+
+    def elimination_start(self, body: dict, now_ms: int) -> dict:
+        device_id = body.get("device_id") or ""
+        self._device(device_id)
+        try:
+            topic_id = int(body.get("topic_id"))
+        except (TypeError, ValueError) as exc:
+            raise GradeError("bad-entry", 400, "topic_id is required") from exc
+        from scripts.generation import session as generation_session
+
+        return generation_session.build(
+            self.db, device_id=device_id, topic_id=topic_id,
+            now_iso=limits.to_iso(now_ms).replace("T", " "), config=generation_config())
+
+    def elimination_answer(self, body: dict, now_ms: int) -> dict:
+        device_id = body.get("device_id") or ""
+        self._device(device_id)
+        try:
+            topic_id = int(body.get("topic_id"))
+        except (TypeError, ValueError) as exc:
+            raise GradeError("bad-entry", 400, "topic_id is required") from exc
+        key = str(body.get("key") or "").strip()
+        if not key:
+            raise GradeError("bad-entry", 400, "key is required")
+        from scripts.generation import session as generation_session
+
+        try:
+            return generation_session.answer(
+                self.db, device_id=device_id, topic_id=topic_id, key=key,
+                chosen=str(body.get("chosen") or ""),
+                now_iso=limits.to_iso(now_ms).replace("T", " "))
+        except KeyError as exc:
+            raise GradeError("unknown-question", 404, key) from exc
+
     def quiz_next(self, body: dict, now_ms: int) -> dict:
         device_id = body.get("device_id") or ""
         self._device(device_id)
@@ -366,7 +420,8 @@ GRADE_PATH = re.compile(r"^/v1/quiz/([A-Z0-9]{26})/grade$")
 #: pairing itself is the one exception (that is where the secret comes from). The parent page's routes
 #: are authenticated by its session cookie, and the probes by nothing at all.
 TV_GET_ROUTES = frozenset({"/v1/quota", "/v1/pair/status", "/v1/config"})
-TV_POST_ROUTES = frozenset({"/v1/pair/renew", "/v1/heartbeat", "/v1/quiz/next"})
+TV_POST_ROUTES = frozenset({"/v1/pair/renew", "/v1/heartbeat", "/v1/quiz/next",
+                            "/v1/elimination/start", "/v1/elimination/answer"})
 
 #: Parent-page routes carrying an id. Compiled once, matched after the exact paths, so a typo in a
 #: number is a 404 rather than a route that silently takes the wrong topic.
@@ -705,6 +760,10 @@ def make_handler(api: Api):
                     self._send(200, api.h5.pair_renew(body, now_ms))
                 elif method == "POST" and path == "/v1/quiz/next":
                     self._send(200, api.quiz_next(body, now_ms))
+                elif method == "POST" and path == "/v1/elimination/start":
+                    self._send(200, api.elimination_start(body, now_ms))
+                elif method == "POST" and path == "/v1/elimination/answer":
+                    self._send(200, api.elimination_answer(body, now_ms))
                 elif method == "POST" and GRADE_PATH.match(path):
                     session_id = GRADE_PATH.match(path).group(1)
                     self._send(200, api.quiz_grade(session_id, body, now_ms))

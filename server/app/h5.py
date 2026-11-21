@@ -38,6 +38,7 @@ from __future__ import annotations
 import datetime
 import hashlib
 import json
+import logging
 import re
 import secrets
 from collections import deque
@@ -1114,6 +1115,16 @@ class H5:
                 # mistakes for this topic, and this one has to be among them.
                 mastery.record_paper_wrong(cur, device_id=device_id, topic_id=topic_id,
                                            wrong_item_id=item_id, day_key=day_key, now_iso=now_iso)
+
+        # A paper mistake can open a weakness too. Same post-commit trigger as the television path;
+        # same reason: enqueueing must not be able to roll back the parent's entry.
+        try:
+            from scripts.generation import trigger as generation_trigger
+
+            generation_trigger.after_answers(self.db, device_id=device_id, topic_ids=[topic_id],
+                                             now_iso=now_iso)
+        except Exception:  # noqa: BLE001
+            logging.getLogger(__name__).exception("generation_trigger_failed device=%s", device_id)
 
         after = self._topics(device_id, topic_id)[0]
         return {"paper_id": paper_id, "count": count, "day_key": day_key, "topic": after,
