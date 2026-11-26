@@ -526,3 +526,102 @@ curl -s http://127.0.0.1:8100/healthz
 **还没校准的三科**：这次只打了数学 `math-6up-d01` 一个节点。语文的"口语交际/习作"类节点、英语的
 语法填空能不能出成机器可判的题，没有真调过——上线后按科目各跑一次 `smoke --config` 指向对应
 样例再定。
+
+---
+
+## 十五、批量口径与题干长度（2026-11-26 定）
+
+### 15.1 一次要几道：按档算缺口，不是按总数
+
+`_quota(gap, need_total, batch_max, surplus)`：
+
+| 情形 | 要什么 |
+|---|---|
+| 全新节点（0 道） | 4 中 3 难 3 易 = 10 道（多要一倍作余量，2:2:1 分给难/中/易） |
+| 池子 2 道易、缺 2 中 1 难 | 第二轮只要 3 道（余量只在第一轮给，重试只补缺的） |
+| 池子 7 道但**一道难都没有** | 只要 1 道难（按档算缺口；按总数算会得 0，prompt 写成「生成 0 道题」） |
+
+第三条是 2026-11-26 演练里连撞三次的坑：模型老老实实回了 `{"questions": []}`，任务三次重试
+全空后 failed。缺口必须**按难度档**算，`need_total - gap.total` 那个写法会把已补的中档重复
+算一遍，还会在总数超标时得出 0。
+
+### 15.2 题干长度：三个数字必须互相忍得住
+
+| 配置 | 值 | 依据 |
+|---|---|---|
+| `prompt.stem_suggest_chars` | 120 | 题库 1917 道实测中位 83、p90 137、p95 153 |
+| `prompt.stem_max_chars` | 150 | 电视端 15.5px 字号、960×540dp，再长就挤占选项区；超出判 `stem_too_long` |
+| `validation.difficulty.hard_min_stem` | 100 | 「难」档初筛下限 |
+
+**建议值不能低于难档下限**：第一版把建议写成 100，模型写的「难」题都在 90 字上下，被初筛
+一条条打回，三次重试凑不出 1 道难档。现在 120 落在 100–150 中间。
+
+prompt 里每一档都写明字数范围（`题干 50—150 字` / `100—150 字` / `50 字以内`），数字由
+`validation.difficulty` 现取，改配置时 prompt 跟着动，不会出现"配置改了、提示词还写着旧数"。
+
+### 15.3 `max_tokens` 是"最多说多少"，不是配额
+
+一批 10 道：题干 ≤150 字、4 个选项、解析 ≤50 字，约 400–480 token/题，加 JSON 外壳
+4500–4800。所以 `api.max_tokens: 5000`。调大不多花钱（按实际输出计费），调小会把 JSON 截成
+半截、一道都解析不出来。
+
+---
+
+## 十六、MySQL 空库全链路演练（R1，2026-11-26）
+
+本地测试一直跑 SQLite，而生产是 MySQL 8。`?` 占位符、JSON 列、`CHECK`、保留字——这几样
+一次都没在真库上验过。R1 就是补这一刀，全程只碰 `quiz_acceptance`。
+
+### 16.1 做过的步骤
+
+```bash
+# 1. 只读导出生产结构（mysqldump --no-data），导进空库
+mysqldump -uroot --no-data --skip-comments --skip-add-drop-table quiz > /tmp/quiz_structure_before.sql
+mysql -uroot -e "CREATE DATABASE quiz_acceptance CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci"
+mysql -uroot quiz_acceptance < /tmp/quiz_structure_before.sql        # 28 表 / weakness 13 列，与生产一致
+
+# 2. 按生产升级路径跑两个迁移（不是直接灌 schema.sql）
+mysql -uroot quiz_acceptance < server/db/migrate-2026-11-21-weakness-state.sql
+mysql -uroot quiz_acceptance < server/db/migrate-2026-11-22-generation.sql
+python knowledge-eval/scripts/check_db_parity.py                     # 31 表 / 328 列 ok
+
+# 3. 导入课程与题库，再验内容规则
+python -m server.tools.import_curriculum                             # 28 unit / 67 topic
+python -m server.tools.import_questions                              # 1917 题 / 6046 选项 / 390 答案
+python knowledge-eval/scripts/check_db_parity.py --content           # ok
+
+# 4. 触发 → Worker（真调）→ 监控 → 复核 → 会话，一个脚本走完
+runuser -u wrongquiz -- env CREDENTIALS_DIRECTORY=/run/credentials/wrong-quiz.service \
+  TVAULT_DIR=/var/lib/tvault/wrong-quiz /usr/local/bin/tvault-run.sh wrong-quiz \
+  /opt/wrong-quiz/.venv/bin/python -m scripts.generation.r1_smoke \
+  --dsn "mysql://wrongquiz@localhost/quiz_acceptance?unix_socket=/run/mysqld/mysqld.sock"
+
+# 5. 另开一个空库灌 schema.sql，跑 256 条验收
+runuser -u wrongquiz -- python -u -m server.tools.acceptance --dsn mysql://.../quiz_accept_r1
+```
+
+结果：`check_db_parity` 31 表 / 328 列 ok、内容规则 ok；演练脚本十步全过（生成 6 道、任务
+`done`、G0 跨学生可见、S1 无泄漏、监控挂起幂等、复核 passed/rejected、周预算计数）；
+**MySQL 上验收 256/256**。生产 `quiz` 全程未变：28 表 / weakness 13 列 / 1917 题 / 服务 active。
+
+### 16.2 只有 MySQL 才暴露的六个问题
+
+| # | 现象 | 根因 | 修法 |
+|---|---|---|---|
+| 1 | `pymysql ... 1064` 语法错，报在 `q.code AS key` 附近 | `KEY` 是 MySQL 8 保留字；SQLite 允许裸用 | 7 处别名改成 `` AS `key` ``（SQLite 也认反引号） |
+| 2 | `options` 打印出来是 56/44/58（字符串长度） | MySQL 的 JSON 列经 pymysql 回来是 `str`，不是 list | 读侧一律走 `store.loads()`；演练脚本也照此断言 |
+| 3 | prompt 写「生成 **0** 道题」，模型回 `{"questions": []}`，三次重试全空 | 缺口按总数算，池子 7 道但缺难档时剩余量算成 0 | `_quota()` 改成按难度档算缺口（§15.1） |
+| 4 | 模型回 `{"type": "json_object", "content": []}`，一道都解析不出 | 接口开着 `json_object`，prompt 却要"裸数组"，模型两头为难 | 输出规范改成 `{"questions": [...]}`；`parse_items` 三种形状都认，空批记 `empty_batch` |
+| 5 | 「难」档连续被 `difficulty_mismatch` 打回 | 建议字数 100 = 难档下限 100，模型写的难题 90 字上下 | 建议改 120，且每档字数范围直接写进 prompt（§15.2） |
+| 6 | 复核 passed 之后，下一次扫描又把它挂起，永远出不了队列 | 统计口径只看历史正确率，人工决定被 6 小时后的扫描覆盖 | `refresh_counters` 只数 `reviewed_at` 之后的作答（§16.3） |
+
+第 2 条不是 bug 而是提醒：**任何直接 `db.query` 的脚本都得自己 `loads`**，`store` 里的查询
+函数已经做了，绕过它们就会拿到字符串。
+
+### 16.3 复核不能被下一次扫描推翻
+
+`refresh_counters` 的计数范围加了 `answered_at > reviewed_at`：人工判过 passed，统计时钟从
+那一刻重新开始，旧证据留在 `generation_attempt` 账本里但不参与"是否异常"。
+
+没有这条，6 小时一次的扫描会把刚放行的题重新挂起——演练里就是这样，复核队列永远是同一道题。
+放了之后新证据照样算数（再错 10 次还会挂起），复核不是一次性豁免。

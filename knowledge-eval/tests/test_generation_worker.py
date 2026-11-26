@@ -14,6 +14,7 @@ from datetime import datetime
 
 from conftest import DEVICE, NODE, OTHER_DEVICE, T0, make_batch, make_item
 from scripts.generation import prompt_builder, store, trigger
+from scripts.generation import worker as worker_mod
 from scripts.generation.deepseek import ApiError
 from scripts.generation.worker import Worker
 
@@ -440,3 +441,56 @@ def test_two_blank_question_is_rejected(gen_db, cfg, add_weakness, fake_client):
                     correct_answer="20/7；大")
     task = _run(gen_db, cfg, fake_client([batch, make_batch(5)]))
     assert "multi_blank_answer" in str(task["error"])
+
+
+def test_one_call_asks_for_more_than_the_immediate_gap(gen_db, cfg, add_weakness, fake_client):
+    """一次消除只要 5 道，但一次调用要 10 道：校验会打回一部分，多要的是余量。
+
+    比"坏一道再调一次 API"便宜，也更少触碰周预算（200 道/周）。
+    """
+    _make_task(gen_db, cfg, add_weakness)
+    client = fake_client([make_batch(0)])
+    _run(gen_db, cfg, client)
+    prompt = client.prompts[0]
+    assert "生成 10 道题" in prompt
+    # 缺口 2 中 1 难 2 易，多要一倍作余量，按 4:4:2 分给难/中/易 → 4 中 3 难 3 易
+    assert "中难度 4 道" in prompt and "难难度 3 道" in prompt and "易难度 3 道" in prompt
+
+
+def test_second_round_asks_less_because_the_gap_shrank(gen_db, cfg, add_weakness, fake_client):
+    """第一批补上了一半，第二轮就不该再要 10 道——否则每周 200 道的预算几天就烧完。"""
+    _make_task(gen_db, cfg, add_weakness)
+    only_easy = make_batch(0, medium=0, hard=0, easy=2)   # 只补上两个易档位，还差 2 中 1 难
+    client = fake_client([only_easy, make_batch(5)])
+    _run(gen_db, cfg, client)
+    assert "生成 10 道题" in client.prompts[0]
+    # 第二轮只要缺口：2 中 1 难，位置缺口已经被这 3 道填满 → 3 道。余量只在第一轮给。
+    assert "生成 3 道题" in client.prompts[1]
+
+
+def test_stem_over_the_tv_limit_never_reaches_the_bank(gen_db, cfg, add_weakness, fake_client):
+    """提示词管不住长度：模型为了凑"难"会堆情境。入库前按配置硬拦，150 字是电视屏的上限。"""
+    _make_task(gen_db, cfg, add_weakness)
+    batch = make_batch(0)
+    batch[0] = dict(batch[0], stem=batch[0]["stem"] + "，" + "补充说明" * 40)
+    task = _run(gen_db, cfg, fake_client([batch, make_batch(5)]))
+    assert "stem_too_long" in str(task["error"])
+    stored = [row["stem"] for row in gen_db.query("SELECT stem FROM generated_question")]
+    assert all(len(stem) <= int(cfg.get("prompt.stem_max_chars")) for stem in stored)
+
+
+def test_quota_counts_the_shortage_per_difficulty_not_in_total():
+    """池子里 7 道却没有「难」：总数早就超过 5，但按总数算剩余量得 0。
+
+    2026-11-26 的 MySQL 演练里就是这么连撞三次的——prompt 写「生成 0 道题」，模型老老实实回
+    {"questions": []}，任务三次重试全空后 failed。缺口按档算才对。
+    """
+    gap = {"total": 7, "medium": 3, "hard": 0, "easy": 4}
+    assert worker_mod._quota(gap, 5, 10, surplus=False) == (0, 1, 0)
+    assert sum(worker_mod._quota(gap, 5, 10, surplus=True)) == 2
+
+
+def test_first_batch_splits_the_headroom_by_difficulty():
+    """全新节点：2 中 1 难 2 易 → 多要一倍，难/中/易 4:3:3，难档给最多——它最难凑。"""
+    assert worker_mod._quota({"total": 0, "medium": 0, "hard": 0, "easy": 0}, 5, 10,
+                             surplus=True) == (4, 3, 3)

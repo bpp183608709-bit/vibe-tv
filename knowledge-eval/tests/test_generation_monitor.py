@@ -192,3 +192,28 @@ def test_rejected_stem_still_blocks_regeneration(gen_db, cfg):
     assert question_id in {key for key, _ in corpus}
     hit = validator.find_duplicate(stem, corpus, threshold=0.7, n=3)
     assert hit is not None and hit[0] == question_id
+
+
+def test_passed_question_does_not_bounce_back_on_the_next_scan(gen_db, cfg):
+    """复核通过之后，下一次扫描不能因为"它还是 0% 正确率"再把它挂起。
+
+    2026-11-26 的 MySQL 演练里出现过这个死循环：人工刚放行，6 小时后的扫描又挂起，
+    复核队列里永远是同一道题。时间从 reviewed_at 重新起算才对。
+    """
+    question_id = _question(gen_db, "gen-bounce")
+    for index in range(11):
+        store.record_attempt(gen_db, attempt_id=f"01ATTEMPTB{index:015d}", question_id=question_id,
+                             device_id=DEVICE, chosen="错", is_correct=False, now_iso=T0)
+    assert [row["question_id"] for row in monitor.scan(gen_db, cfg, T0)] == [question_id]
+
+    monitor.review(gen_db, question_id, "passed", LATER)
+    assert monitor.scan(gen_db, cfg, LATER) == []                  # 不反弹
+    assert int(gen_db.scalar("SELECT usage_count FROM generated_question WHERE question_id = ?",
+                             (question_id,))) == 0                 # 统计时钟重置
+
+    # 新证据仍然算数：放行之后再做错 10 次，还会被挂起——复核不是一次性豁免。
+    for index in range(11):
+        store.record_attempt(gen_db, attempt_id=f"01ATTEMPTN{index:015d}", question_id=question_id,
+                             device_id=DEVICE, chosen="错", is_correct=False, now_iso="2026-11-24 10:00:00")
+    assert [row["question_id"] for row in monitor.scan(gen_db, cfg, "2026-11-24 10:01:00")] == [
+        question_id]

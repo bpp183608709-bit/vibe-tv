@@ -143,7 +143,7 @@ def preset_pool(runner, topic_id: int, causes: list[str]) -> list[dict]:
     return [
         dict(row)
         for row in runner.query(
-            "SELECT q.code AS key, q.ability_tag, q.difficulty, q.stem"
+            "SELECT q.code AS `key`, q.ability_tag, q.difficulty, q.stem"
             " FROM question q WHERE q.topic_id = ? AND q.retired_at IS NULL"
             " AND q.verify_status <> 'rejected'"
             f" AND q.ability_tag IN {clause}",
@@ -160,7 +160,7 @@ def generated_pool(runner, node_code: str, causes: list[str]) -> list[dict]:
     return [
         dict(row)
         for row in runner.query(
-            "SELECT question_id AS key, ability_tag, difficulty, stem, options"
+            "SELECT question_id AS `key`, ability_tag, difficulty, stem, options"
             " FROM generated_question WHERE diagnostic_node_id = ? AND status = 'active'"
             f" AND ability_tag IN {clause}",
             [node_code] + params,
@@ -344,12 +344,12 @@ def node_corpus(runner, node_code: str) -> list[tuple[str, str]]:
     一次），`suspended` 同理。库里留着的唯一用处就是别再撞上它。
     """
     rows = runner.query(
-        "SELECT q.code AS key, q.stem AS stem FROM question q JOIN topic t ON t.id = q.topic_id"
+        "SELECT q.code AS `key`, q.stem AS stem FROM question q JOIN topic t ON t.id = q.topic_id"
         " WHERE t.code = ? AND q.retired_at IS NULL",
         (node_code,),
     )
     rows += runner.query(
-        "SELECT question_id AS key, stem FROM generated_question"
+        "SELECT question_id AS `key`, stem FROM generated_question"
         " WHERE diagnostic_node_id = ?",
         (node_code,),
     )
@@ -379,7 +379,7 @@ def exclude_summaries(runner, device_id: str, keys: list[str], limit: int) -> li
     clause, params = _in_clause(keys)
     rows = [
         dict(row) for row in runner.query(
-            "SELECT q.code AS key, q.stem AS stem, q.difficulty AS difficulty,"
+            "SELECT q.code AS `key`, q.stem AS stem, q.difficulty AS difficulty,"
             " q.ability_tag AS ability_tag, MAX(e.created_at) AS last_at"
             " FROM question q LEFT JOIN mastery_event e"
             " ON e.question_id = q.id AND e.device_id = ?"
@@ -390,7 +390,7 @@ def exclude_summaries(runner, device_id: str, keys: list[str], limit: int) -> li
     ]
     rows += [
         dict(row) for row in runner.query(
-            "SELECT g.question_id AS key, g.stem AS stem, g.difficulty AS difficulty,"
+            "SELECT g.question_id AS `key`, g.stem AS stem, g.difficulty AS difficulty,"
             " g.ability_tag AS ability_tag, MAX(a.answered_at) AS last_at"
             " FROM generated_question g LEFT JOIN generation_attempt a"
             " ON a.question_id = g.question_id AND a.device_id = ?"
@@ -414,7 +414,7 @@ def fallback_pool(runner, device_id: str, topic_id: int, causes: list[str],
         return []
     clause, params = _in_clause(causes)
     rows = runner.query(
-        "SELECT q.code AS key, q.ability_tag, q.difficulty, q.stem, MAX(e.created_at) AS last_at"
+        "SELECT q.code AS `key`, q.ability_tag, q.difficulty, q.stem, MAX(e.created_at) AS last_at"
         " FROM mastery_event e JOIN question q ON q.id = e.question_id"
         " WHERE e.device_id = ? AND e.topic_id = ? AND q.retired_at IS NULL"
         f" AND q.ability_tag IN {clause}"

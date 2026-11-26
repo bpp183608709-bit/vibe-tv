@@ -25,16 +25,24 @@ REJECTED = "rejected"
 
 
 def refresh_counters(db) -> int:
-    """从作答账本重算 usage_count / correct_count / correct_rate。返回受影响行数。"""
+    """从作答账本重算 usage_count / correct_count / correct_rate。返回受影响行数。
+
+    `reviewed_at` 之后才计数：人工判过 passed 的题，统计时钟从那一刻重新开始。否则会出现
+    "复核通过 → 下一次 6 小时扫描又因为它还是 0% 正确率而挂起" 的死循环——2026-11-26 的
+    MySQL 演练里就撞上过：刚放行的题立刻又回到复核队列。旧证据留在 `generation_attempt`
+    账本里，不会丢；只是不再参与"是否异常"的判断。
+    """
+    cutoff = (" AND (generated_question.reviewed_at IS NULL"
+              " OR a.answered_at > generated_question.reviewed_at)")
     changed = db.execute(
         "UPDATE generated_question SET usage_count = ("
         "  SELECT COUNT(*) FROM generation_attempt a"
-        "  WHERE a.question_id = generated_question.question_id)"
+        "  WHERE a.question_id = generated_question.question_id" + cutoff + ")"
     )
     db.execute(
         "UPDATE generated_question SET correct_count = ("
         "  SELECT COUNT(*) FROM generation_attempt a"
-        "  WHERE a.question_id = generated_question.question_id AND a.is_correct = 1)"
+        "  WHERE a.question_id = generated_question.question_id AND a.is_correct = 1" + cutoff + ")"
     )
     db.execute(
         "UPDATE generated_question SET correct_rate = CASE"

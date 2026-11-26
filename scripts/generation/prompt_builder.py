@@ -33,16 +33,13 @@ SUBJECT_RULES = {
 }
 
 OUTPUT_SPEC = """【输出格式】
-严格输出 JSON 数组，每个元素包含：
-{
-  "ability_tag": "能力线名称",
-  "difficulty": "易|中|难",
-  "question_type": "选择题|填空题|判断题",
-  "stem": "题干",
+输出一个 JSON 对象，只有一个键 questions，值是题目数组（不是裸数组——接口开了 json_object，
+裸数组会被拒）：
+{"questions": [{"ability_tag": "能力线名称", "difficulty": "易|中|难",
+  "question_type": "选择题|填空题|判断题", "stem": "题干",
   "options": ["选项A", "选项B", "选项C", "选项D"] 或 null,
-  "correct_answer": "正确答案",
-  "explanation": "简短解析（50字以内）"
-}"""
+  "correct_answer": "正确答案", "explanation": "简短解析（50字以内）"}]}
+questions 里放满要求的题量；一道都写不出来时也要返回 {"questions": []}，不要返回别的东西。"""
 
 HARD_RULES = """【硬性要求】
 1. 每题必须能自动判分（选择题、填空题、判断题），不出开放题
@@ -93,15 +90,26 @@ def _cause_block(causes: list[str], node_name: str, *, with_hint: bool) -> str:
     return "\n".join(lines)
 
 
+#: 难度初筛的默认字数档界（与 config/generation.yaml 的 validation.difficulty 同义）。
+#: 写在 prompt 里的原因：只给"多步推理"这种形容，模型仍会把「难」题写成 90 字，然后被
+#: `hard_min_stem=100` 打回——2026-11-26 演练里三次重试就是这么凑不出 1 道难档的。
+DEFAULT_LIMITS = {"easy_max": 50, "medium_min": 50, "medium_max": 150, "hard_min": 100}
+
+
 def _render(*, node_name: str, subject_name: str, description: str, causes: list[str],
             need_medium: int, need_hard: int, need_easy: int, exclude_lines: list[str],
-            existing_lines: list[str], with_cause_hint: bool, anchor_fix: bool = False) -> str:
+            existing_lines: list[str], with_cause_hint: bool, anchor_fix: bool = False,
+            stem_suggest_chars: int = 120, stem_max_chars: int = 150,
+            limits: dict | None = None) -> str:
+    limits = dict(DEFAULT_LIMITS if limits is None else limits)
     total = need_medium + need_hard + need_easy
     difficulty_block = [
-        "【难度配比】",
-        f"- 中难度 {need_medium} 道：{DIFFICULTY_RULES['中']}",
-        f"- 难难度 {need_hard} 道：{DIFFICULTY_RULES['难']}",
-        f"- 易难度 {need_easy} 道：{DIFFICULTY_RULES['易']}",
+        "【难度配比】（题干的字数范围是硬要求，超出会被判不合格）",
+        f"- 中难度 {need_medium} 道：{DIFFICULTY_RULES['中']}；题干 "
+        f"{limits['medium_min']}—{limits['medium_max']} 字",
+        f"- 难难度 {need_hard} 道：{DIFFICULTY_RULES['难']}；题干 "
+        f"{limits['hard_min']}—{stem_max_chars} 字",
+        f"- 易难度 {need_easy} 道：{DIFFICULTY_RULES['易']}；题干 {limits['easy_max']} 字以内",
     ]
     if anchor_fix:
         difficulty_block.append(ANCHOR_FIX)
@@ -117,6 +125,10 @@ def _render(*, node_name: str, subject_name: str, description: str, causes: list
         _cause_block(causes, node_name, with_hint=with_cause_hint),
         "",
         *difficulty_block,
+        "",
+        "【题干长度】",
+        f"题干一般控制在 {stem_suggest_chars} 字以内（含标点），最多不超过 {stem_max_chars} 字。",
+        "题目在电视上显示，字号大、可读距离远：超过上限会被系统判不合格，不要为了凑难度而堆情境。",
         "",
         "【已做过的题】（不得与以下题目雷同，包括题干、情境、数字）",
         "\n".join(exclude_lines) if exclude_lines else "（无）",
@@ -137,7 +149,9 @@ def _render(*, node_name: str, subject_name: str, description: str, causes: list
 def build(*, node_name: str, subject_name: str, description: str, causes: list[str],
           need_medium: int, need_hard: int, need_easy: int,
           exclude: list[dict], existing: list[dict],
-          token_limit: int, anchor_fix: bool = False) -> str:
+          token_limit: int, anchor_fix: bool = False,
+          stem_suggest_chars: int = 120, stem_max_chars: int = 150,
+          limits: dict | None = None) -> str:
     """组装 prompt，必要时按规格顺序截断。
 
     `exclude` / `existing` 是 [{stem, difficulty, ability_tag}]；难度既收 1/2/3 也收 易/中/难。
@@ -161,7 +175,8 @@ def build(*, node_name: str, subject_name: str, description: str, causes: list[s
                        causes=causes, need_medium=need_medium, need_hard=need_hard,
                        need_easy=need_easy, exclude_lines=exclude_lines,
                        existing_lines=existing_lines, with_cause_hint=with_hint,
-                       anchor_fix=anchor_fix)
+                       anchor_fix=anchor_fix, stem_suggest_chars=stem_suggest_chars,
+                       stem_max_chars=stem_max_chars, limits=limits)
         if estimate_tokens(text) <= token_limit:
             return text
         if exclude_lines:

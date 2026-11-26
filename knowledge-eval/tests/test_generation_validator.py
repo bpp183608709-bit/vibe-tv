@@ -217,3 +217,19 @@ def test_equivalent_values_are_the_same_answer():
     assert validator.answer_matches("3/2", "1.5") is True
     assert validator.answer_matches("3/2", "3/8") is False
     assert validator.answer_matches("4 个 3/7 相加", "4个3/7相加") is True
+
+
+def test_parse_items_accepts_the_object_shape_we_now_ask_for():
+    """接口开着 json_object，prompt 却要"裸数组"——真调里模型就吐出 {"type":"json_object","content":[]}，
+    一道题都解析不出来。现在统一要 {"questions": [...]}，三种形状都得认。"""
+    assert validator.parse_items('{"questions": [{"stem": "题一"}]}') == ([{"stem": "题一"}], [])
+    assert validator.parse_items('{"items": [{"stem": "题二"}]}')[0] == [{"stem": "题二"}]
+    # 键名不对但只有一个列表值时也认——别因为包装层不对就把整批扔掉
+    assert validator.parse_items('{"type": "json_object", "content": [{"stem": "题三"}]}')[0] == [
+        {"stem": "题三"}]
+
+
+def test_empty_batch_is_reported_not_silently_swallowed():
+    """一道都没给时说清楚：否则任务只剩一句 "failed"，运维看不出是模型没给还是全被校验打回。"""
+    assert validator.parse_items('{"questions": []}') == ([], ["empty_batch"])
+    assert validator.parse_items("[]") == ([], ["empty_batch"])

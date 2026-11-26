@@ -45,6 +45,34 @@ def _difficulty_fail_ratio(items: list[dict], rejected: list[dict]) -> float:
     return fails / len(items)
 
 
+def _quota(gap: dict, need_total: int, batch_max: int, *, surplus: bool = False) -> tuple[int, int, int]:
+    """按缺口要题。返回 (中, 难, 易) 三档各要几道。
+
+    缺口是**按档**算的，不是按总数：池子里有 7 道但一道「难」都没有，总数早就超过 5，可它仍然
+    不够——2026-11-26 演练里就撞上过这个：按总数算剩余量得 0，prompt 写成「生成 0 道题」，
+    模型老老实实回了 {"questions": []}，三次重试全是空。
+    """
+    medium_gap = max(0, store.NEED_MEDIUM - int(gap["medium"]))
+    hard_gap = max(0, store.NEED_HARD - int(gap["hard"]))
+    # 5 个位置里，2 个必须是中档、1 个必须是难档，剩下 2 个易/中皆可。所以"易档缺口"是
+    # 位置缺口减去中难两档的缺口，不是 need_total - gap.total（那样会把已补的中档重复算一遍）。
+    slots_gap = max(0, need_total - int(gap["total"]))
+    easy_gap = max(0, slots_gap - medium_gap - hard_gap)
+    base = medium_gap + hard_gap + easy_gap
+    if base == 0:
+        return 0, 0, 0
+    if not surplus:
+        return medium_gap, hard_gap, easy_gap
+    # 首次多要一倍作余量：校验会打回一部分（真调里约 1/5 坏在答案坐标系、LaTeX、两空题上）。
+    # 余量 2:2:1 分给难/中/易——难档最难凑，中档单价低且是硬缺口，剩下的给易档。
+    requested = min(batch_max, base * 2)
+    extra = requested - base
+    hard_extra = extra * 2 // 5
+    medium_extra = extra * 2 // 5
+    easy_extra = extra - hard_extra - medium_extra
+    return medium_gap + medium_extra, hard_gap + hard_extra, easy_gap + easy_extra
+
+
 class Worker:
     def __init__(self, db, config, *, client=None, clock=None, logger=None) -> None:
         self.db = db
@@ -122,7 +150,8 @@ class Worker:
                 break
 
             try:
-                prompt = self._prompt(task, topic, causes, gap, need_total, anchor_fix=anchor_fix)
+                prompt = self._prompt(task, topic, causes, gap, need_total,
+                                      anchor_fix=anchor_fix, surplus=attempt == 0)
             except prompt_builder.PromptTooLong as exc:
                 # 再要一轮也是同一个 prompt，重试没有意义：直接记原因并降级。
                 errors.append("prompt_too_long")
@@ -172,11 +201,10 @@ class Worker:
     # -- 组装 ---------------------------------------------------------------
 
     def _prompt(self, task: dict, topic: dict, causes: list[str], gap: dict,
-                need_total: int, *, anchor_fix: bool = False) -> str:
+                need_total: int, *, anchor_fix: bool = False, surplus: bool = True) -> str:
         """重试时按"当前还缺什么"重新要，而不是把同一份 prompt 再发一遍。"""
-        need_medium = max(0, store.NEED_MEDIUM - gap["medium"])
-        need_hard = max(0, store.NEED_HARD - gap["hard"])
-        need_easy = max(1, need_total - gap["total"])
+        need_medium, need_hard, need_easy = _quota(
+            gap, need_total, int(self.config.get("queue.batch_max_questions")), surplus=surplus)
         chars = int(self.config.get("prompt.stem_summary_chars"))
         exclude_limit = int(self.config.get("prompt.max_exclude_summaries"))
         existing_limit = int(self.config.get("prompt.max_existing_summaries"))
@@ -206,6 +234,14 @@ class Worker:
             exclude=exclude, existing=existing,
             token_limit=int(self.config.get("api.prompt_token_limit")),
             anchor_fix=anchor_fix,
+            stem_suggest_chars=int(self.config.get("prompt.stem_suggest_chars")),
+            stem_max_chars=int(self.config.get("prompt.stem_max_chars")),
+            limits={
+                "easy_max": int(self.config.get("validation.difficulty.easy_max_stem")),
+                "medium_min": int(self.config.get("validation.difficulty.medium_min_stem")),
+                "medium_max": int(self.config.get("validation.difficulty.medium_max_stem")),
+                "hard_min": int(self.config.get("validation.difficulty.hard_min_stem")),
+            },
         )
 
     # -- 校验与入库 ---------------------------------------------------------
@@ -264,6 +300,10 @@ class Worker:
             return {}, "empty_stem"
         if validator.has_latex(stem):
             return {}, "latex_residue"
+        # 电视端 15.5px 字号、960×540dp：超过上限就要挤占选项区。提示词管不住这个（模型会为了
+        # 凑"难"而堆情境），所以在入库前按配置硬拦。
+        if len(stem) > int(self.config.get("prompt.stem_max_chars")):
+            return {}, "stem_too_long"
         ability = str(item.get("ability_tag") or "").strip()
         if ability not in causes:
             return {}, "ability_mismatch"

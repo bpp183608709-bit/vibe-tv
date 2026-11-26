@@ -118,6 +118,7 @@ REQUIRED = (
     "queue.running_stale_seconds",
     "queue.max_reclaim",
     "queue.max_attempts",
+    "queue.batch_max_questions",
     "budget.weekly_question_limit",
     "validation.similarity_threshold",
     "validation.ngram",
@@ -130,6 +131,8 @@ REQUIRED = (
     "monitor.min_usage",
     "monitor.low_correct_rate",
     "monitor.high_correct_rate",
+    "prompt.stem_suggest_chars",
+    "prompt.stem_max_chars",
     "prompt.stem_summary_chars",
     "prompt.max_exclude_summaries",
     "prompt.max_existing_summaries",
@@ -151,6 +154,12 @@ class Config:
             raise ConfigError("validation.similarity_threshold 必须为正数")
         if float(self.get("api.timeout_seconds")) <= 0:
             raise ConfigError("api.timeout_seconds 必须为正数")
+        if int(self.get("queue.batch_max_questions")) < 1:
+            raise ConfigError("queue.batch_max_questions 至少为 1")
+        suggest = int(self.get("prompt.stem_suggest_chars"))
+        longest = int(self.get("prompt.stem_max_chars"))
+        if suggest < 0 or longest <= 0 or suggest > longest:
+            raise ConfigError("prompt.stem_suggest_chars 必须 ≤ prompt.stem_max_chars 且都为正")
 
     def get(self, dotted: str, default: Any = None) -> Any:
         node: Any = self.data

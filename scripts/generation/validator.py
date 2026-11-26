@@ -402,9 +402,17 @@ def parse_items(raw: str) -> tuple[list[dict], list[str]]:
     except ValueError:
         return [], ["output_not_json"]
     if isinstance(payload, dict):
-        payload = payload.get("questions") or payload.get("items") or []
+        body = payload.get("questions") or payload.get("items")
+        if body is None:
+            # 模型偶尔把 response_format 自己吐回来（真调里见过 {"type":"json_object","content":[]}）。
+            # 只有一个列表值时就认它，别因为键名不对就整批作废。
+            lists = [value for value in payload.values() if isinstance(value, list)]
+            body = lists[0] if len(lists) == 1 else []
+        payload = body
     if not isinstance(payload, list):
         return [], ["output_not_array"]
+    if not payload:
+        return [], ["empty_batch"]
     items, problems = [], []
     for index, item in enumerate(payload):
         if not isinstance(item, dict):

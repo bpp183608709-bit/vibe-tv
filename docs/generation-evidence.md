@@ -262,3 +262,30 @@ runuser -u wrongquiz -- env \
 | 8 | SIGTERM 优雅退出 | `kill -TERM` | ✅ 退出码 0，最后一行 `event=stopped listeners=2`，用时 < 1s |
 | 9 | 不调 tvault | `grep -rn tvault scripts/ server/app/` | ✅ 只出现在注释与一句 FATAL 文案里，没有 invoking |
 | 10 | 无硬编码密钥 | `grep -rn "sk-[A-Za-z0-9]\{8,\}"` | ✅ 0 处 |
+
+---
+
+## 9. R1：MySQL 空库全链路（2026-11-26）
+
+本地 277 条测试全跑在 SQLite 上，生产是 MySQL 8。这一节记录真库上的结果。
+
+| 项 | 结果 |
+|---|---|
+| 迁移（11-21 状态机 + 11-22 生成管道，在生产结构上逐条执行） | ok |
+| `check_db_parity` 结构 | **31 表 / 328 列 ok** |
+| `check_db_parity --content` 内容规则 | ok |
+| 导入课程 / 题库 | 28 unit、67 topic / **1917 题、6046 选项、390 答案** |
+| `scripts.generation.r1_smoke`（触发 → 真调 Worker → 监控 → 复核 → 会话，十步） | **全部通过** |
+| 生成结果 | 6 道（3 易 2 中 1 难），任务 `done`，一次调用约 3 秒 |
+| G0 跨学生 | 第二个学生看得到 6 道，触发直接 `sufficient` |
+| S1 会话视图 | `status=ready`，题数 5，序列化后无 `source/generated/candidate/review/suspended` |
+| 库约束 | 写 `source='review'` 被 MySQL 拒绝：`3819 Check constraint 'ck_generated_source'` |
+| 监控 | usage=11 全错 → suspended → 复核 passed → active；再扫幂等 0 条；rejected 不可逆 |
+| MySQL 空库验收 | **256/256 passed**（`quiz_accept_r1`，schema.sql 建库） |
+| 生产 `quiz` | 未变：28 表 / weakness 13 列 / 1917 题 / 服务 active |
+
+真库才暴露的 6 个问题（保留字 `key`、JSON 列返回字符串、"生成 0 道题"、`json_object` 与裸数组
+冲突、难档字数下限与建议字数打架、复核通过后被下一次扫描再次挂起）逐条记在
+`docs/generation-pipeline.md` §16.2，修法与回归测试都在同一个提交里。
+
+测试总数：**277 passed, 1 skipped**（跳过的仍是唯一会真联网的冒烟）。

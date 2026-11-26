@@ -12,7 +12,10 @@ api:
   base_url: https://api.deepseek.com
   # 密钥不落盘：只认这个环境变量名。
   api_key_env: DEEPSEEK_API_KEY
-  max_tokens: 30000
+  # 单次响应的上限。一次要 10 道题：题干 ≤150 字、4 个选项、解析 ≤50 字，按 CJK 1.5 token/字
+  # 估约 400–480 token/题，10 道加 JSON 外壳约 4500–4800。5000 是"一批 10 道刚好装得下"的
+  # 最小值，不是配额——按实际输出计费，调大不多花钱，调小会截断成半截 JSON、一道都解不出来。
+  max_tokens: 5000
   # Prompt 输入上限。超出按「已做题摘要 → 已有题摘要 → 主因线描述」顺序截断。
   prompt_token_limit: 8000
   temperature: 0.7
@@ -31,6 +34,9 @@ queue:
   max_reclaim: 1
   # 首次 + 2 次重试。超过即降级，不允许无限重试。
   max_attempts: 3
+  # 单次调用最多要几道题。一次消除只需 5 道（2 中 + 1 难 + 2 易/中），多要的是校验被打回时的
+  # 余量：一次给 10 道，坏 3 道仍够用；比"每坏一道就再调一次 API"更便宜，也更少触碰周预算。
+  batch_max_questions: 10
 
 budget:
   # 单学生单自然周最多生成多少道题。硬上限，不自动放宽。
@@ -60,6 +66,15 @@ monitor:
   high_correct_rate: 0.95
 
 prompt:
+  # 题干字数。题库 1917 道实测：中位 83 字、p90 137 字、p95 153 字、最长 278 字。电视端
+  # 15.5px 字号、960×540dp 画布，超过 150 字就要挤占选项区。
+  #
+  # 这三个数字必须一起看：validation.difficulty 里「难」的下限是 hard_min_stem=100，
+  # 所以建议字数不能低于它——2026-11-26 演练时曾把建议写成 100，结果模型写的「难」题都在
+  # 90 字上下，被难度初筛一条条打回，三次重试都凑不出 1 道难档。120 让它落在 100–150 中间。
+  stem_suggest_chars: 120
+  # 上限是硬门槛：超出判 stem_too_long 不让进库（提示词管不住的，得靠代码兜）。
+  stem_max_chars: 150
   # 注入 prompt 的题干摘要长度（已做过的题、题库已有题都按这个截断）。
   stem_summary_chars: 50
   max_exclude_summaries: 15
