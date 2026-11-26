@@ -17,7 +17,7 @@ python -m pytest tests/test_generation_*.py -q
 
 | 命令 | 结果 |
 |---|---|
-| `python -m pytest knowledge-eval/tests -q` | **254 passed, 1 skipped**（生成管道 91 条 = 90 passed + 1 skipped；其中 21 条是 2026-11-27 补的调用层契约） |
+| `python -m pytest knowledge-eval/tests -q` | **266 passed, 1 skipped**（生成管道 103 条 = 102 passed + 1 skipped；含真调后补的 12 条坐标系/LaTeX/两空题用例） |
 | `.venv/bin/python server/tools/acceptance.py` | **256/256 passed** |
 | `.venv/bin/python server/tools/check_schema_parity.py` | **ok（31 tables, 328 columns）** |
 | `knowledge-eval/scripts/check_schema.py` | ok（1917 题，题库规模未变） |
@@ -183,8 +183,8 @@ python -m scripts.generation.review_cli --reject gen-01J... # 题目有误 → r
 
 ### 没做到 / 没验证的
 
-1. **没有真实调用过 DeepSeek**。本轮没有 `DEEPSEEK_API_KEY`，prompt 的实际产出质量（难度分布、
-   答案正确率、题干自然度）**未经验证**。上线后应先小样本观察 `llm_only` 比例与复核队列长度。
+1. ~~没有真实调用过 DeepSeek~~ → 2026-11-26 夜已在生产服务器上真调 6 次，见第 7 节。
+   答案正确率、难度分布、批内相似度都验过了；拦下的 6 个问题全部改成代码或硬规则。
 2. **方法 A 覆盖有限**：数学只认"题干里恰好一个算式"，英语只认"用所给词的适当形式填空"，
    其余全靠方法 B（模型自己给自己判卷）。`llm_only` 标记就是给这件事留的账。
 3. **未部署**：迁移脚本 `server/db/migrate-2026-11-22-generation.sql` 未在生产执行；
@@ -192,3 +192,73 @@ python -m scripts.generation.review_cli --reject gen-01J... # 题目有误 → r
    启监控。
 4. **未压测**：单 Worker 的吞吐没有测过。按每个学生每周最多 200 道、每个任务最多 3 次调用估算，
    一个节点一次消除 5 道题约 1–3 次调用、10–30 秒，家用规模（个位数学生）足够。
+
+---
+
+## 7. 真调记录（2026-11-26 夜，生产服务器）
+
+**方式**：代码只解包到 `/opt/wrong-quiz/local/smoke`（临时目录，跑完已删），密钥由 `tvault-run.sh`
+注入，全程没有打印、没有落盘、没有写生产库，也不碰生产进程。
+
+```bash
+cd /opt/wrong-quiz/local/smoke
+runuser -u wrongquiz -- env \
+  CREDENTIALS_DIRECTORY=/run/credentials/wrong-quiz.service \
+  TVAULT_DIR=/var/lib/tvault/wrong-quiz \
+  /usr/local/bin/tvault-run.sh wrong-quiz \
+  /opt/wrong-quiz/.venv/bin/python -m scripts.generation.smoke --verify
+```
+
+| 轮次 | 耗时 | prompt / completion | 难度分布 | 批内最高相似度 | 自校验 |
+|---|---|---|---|---|---|
+| 1（无 `--verify`） | 2.7s | 506 / 563 | 2中1难2易 ✅ | 0.13 | — |
+| 2（无 `--verify`） | 3.3s | 506 / 760 | 2中1难2易 ✅ | 0.15 | — |
+| 3 | 3.1s | 560 / 603 | 2中1难2易 ✅ | 0.11 | 1/5 |
+| 4（+校验） | 3.3s | 560 / 644 | 2中1难2易 ✅ | 0.04 | 1/5 |
+| 5 | 3.3s | 560 / 666 | 2中1难2易 ✅ | 0.03 | 4/5 |
+| 6（最终） | 2.8s | 604 / 838 | 2中1难2易 ✅ | 0.02 | **5/5** |
+
+### 真调才现形的 6 个问题
+
+单元测试全绿、真调第一轮就 1/5 —— 这 6 条全是 mock 抓不到的：
+
+| # | 现象 | 根因 | 修法 |
+|---|---|---|---|
+| 1 | 题干出现 `\frac{3}{8}` | prompt 旧规则写着"LaTeX 或纯文本都可"；题库 1917 道题没有一个 LaTeX，电视端也不渲染 | `validator.plain_math()` 入库前确定性替换；翻不掉的 `\alpha` 判 `latex_residue`；prompt 第 5 条改硬规则 |
+| 2 | 选择题 4/5 判 `answer_conflict` | 题目 `correct_answer` 存选项原文，方法 B 只回一个 `A` | `validator.align_answer()`：字母 ↔ 选项原文，两个方向都对齐 |
+| 3 | 判断题判冲突 | 题目存 `正确`，二次求解回 `√` | `canonical_answer()` 把 `√/对/T` 归一成 `正确`；入库时判断题统一存 `正确/错误` |
+| 4 | "边长 3/8 米的周长"判错 | 正则找不到运算符时把 `/` 当除号，`3/8` 被算成 3÷8 | `_expressions()`：除号两侧紧贴数字的匹配不算算式 |
+| 5 | `8/3` vs `24/9` 判冲突 | 纯字符串比较 | `answer_matches()` 追加数值比较（`Fraction`，1.5 也认） |
+| 6 | `20/7；大` vs `正确；20/7；大` | 模型出"先算再说明"的两空题，孩子端只有一个输入框 | 按形状拦：答案含分号或题干两个 `____` → `multi_blank_answer`；prompt 第 6 条写明"每题一个作答位置" |
+
+### 人工复核（最后一轮 5 道）
+
+| 题 | 我的答案 | 模型答案 | 一致 |
+|---|---|---|---|
+| 计算 2/7 × 3 | 6/7 | 6/7 | ✅ |
+| 5/8 米 × 3 根的列式 | 5/8 × 3 | A（= 5/8 × 3） | ✅ |
+| 4/9 × 2 的意义判断 | 正确 | 正确 | ✅ |
+| 桶油 7/12 千克 × 3 桶用去 5/6 千克 | 11/12 | 11/12 | ✅ |
+| 3/8 × 4 的算式意义 | 4 个 3/8 相加 | A | ✅ |
+
+`llm_only` 比例 4/5：方法 A 只覆盖"题干里恰好一个算式"的填空，其余全靠二次求解——与设计预期
+一致，不是回归。
+
+---
+
+## 8. 任务书 §8 的 10 条自查
+
+在 Ubuntu 22.04.5、`wrongquiz` 账号下逐条执行（`env -i` 清空环境）：
+
+| # | 项目 | 命令 | 结果 |
+|---|---|---|---|
+| 1 | 只靠环境变量能启动 | `env -i HOME= PATH=/usr/bin:/bin DEEPSEEK_API_KEY=sk-fake-0123456789 QUIZ_DSN=... bin/app`（另配端口） | ✅ 起来了，`event=startup model=deepseek-flash key_present=True ports=18444,18101 db=mysql` |
+| 2 | 缺 Key 快速失败 | `env -u DEEPSEEK_API_KEY python -m scripts.generation.worker --once` | ✅ 退出码 78，stderr 只有一句 |
+| 3 | 不依赖 HOME | 同上但 `HOME=` | ✅ 正常启动（配置、证书、DSN 全绝对路径） |
+| 4 | 不写允许范围外的路径 | `strace -f -e trace=openat,creat` | ⚠️ **未验证**：沙箱约束只在 systemd 单元里生效，临时进程跑不出真实结论；靠 `ProtectSystem=strict` + 只往 stdout 打日志来保证 |
+| 5 | 端口可覆盖 | `--listen 0.0.0.0:18444` / `PORT` | ✅ 监听到 18444 与 18101。注意 `bin/app` 里 `deploy.env` 在环境变量之后 source，所以线上要改端口得改 `deploy.env`，`PORT=... systemctl restart` 不生效 |
+| 6 | 日志无 Key | `grep -c "sk-" app.log` | ✅ 0 次 |
+| 7 | 前台运行 | `ps -o pid,ppid` | ✅ python 是 `runuser` 的直接子进程，没有第二层；`bin/app` 用 `exec` |
+| 8 | SIGTERM 优雅退出 | `kill -TERM` | ✅ 退出码 0，最后一行 `event=stopped listeners=2`，用时 < 1s |
+| 9 | 不调 tvault | `grep -rn tvault scripts/ server/app/` | ✅ 只出现在注释与一句 FATAL 文案里，没有 invoking |
+| 10 | 无硬编码密钥 | `grep -rn "sk-[A-Za-z0-9]\{8,\}"` | ✅ 0 处 |

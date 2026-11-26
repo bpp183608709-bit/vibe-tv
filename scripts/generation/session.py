@@ -110,7 +110,9 @@ def _grade_generated(row: dict, chosen: str) -> bool:
         if 0 <= index < len(options):
             return validator.normalise_answer(candidate) == validator.normalise_answer(options[index])
         return False
-    return validator.normalise_answer(candidate) == validator.normalise_answer(answer)
+    # 兜底比对容忍 `√ / 对 / 正确` 这类同义写法：判断题存的是"正确"，孩子端按钮也是"正确"，
+    # 但模型偶尔把答案写成 `√`，那就必须在判分这一侧对齐，否则一道对题会被判错。
+    return validator.answer_matches(answer, candidate, options)
 
 
 def _grade_preset(db, question: dict, chosen: str) -> bool:

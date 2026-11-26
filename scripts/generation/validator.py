@@ -30,6 +30,53 @@ _NUMBER = re.compile(r"\d+(?:\.\d+)?(?:/\d+)?")
 # ---------------------------------------------------------------------------
 
 
+#: `\frac{3}{8}` / `\dfrac` / `\tfrac`，分子分母取最内层花括号内容（不处理深层嵌套，够用）。
+_LATEX_FRAC = re.compile(r"\\(?:d|t)?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}")
+_LATEX_CMD = re.compile(r"\\[A-Za-z]+")
+_LATEX_SYMBOL = {
+    "\\times": "×", "\\div": "÷", "\\cdot": "·", "\\pm": "±",
+    "\\leq": "≤", "\\le": "≤", "\\geq": "≥", "\\ge": "≥", "\\neq": "≠", "\\ne": "≠",
+    "\\pi": "π", "\\angle": "∠", "\\triangle": "△", "\\%": "%",
+}
+
+
+def _frac(numerator: str, denominator: str) -> str:
+    def wrap(part: str) -> str:
+        part = part.strip()
+        return f"({part})" if any(sign in part[1:] for sign in "+-") else part
+
+    return f"{wrap(numerator)}/{wrap(denominator)}"
+
+
+def plain_math(text: str) -> str:
+    """把模型爱写的 LaTeX 变成题库的写法：`\\frac{3}{8}` → `3/8`。
+
+    预置题库 1917 道题里没有一个 `\\frac`（全部写作 `3/8`），电视端也没有公式渲染器。模型一旦
+    写 LaTeX，孩子看到的就是反斜杠原文——所以这里在入库前做一次确定性替换，而不是指望 prompt。
+    """
+    raw = str(text or "")
+    if not raw or ("\\" not in raw and "$" not in raw):
+        return raw
+    out = raw
+    for _ in range(3):                      # 允许 `\frac{\frac{1}{2}}{3}` 这种浅嵌套
+        replaced = _LATEX_FRAC.sub(lambda match: _frac(match.group(1), match.group(2)), out)
+        if replaced == out:
+            break
+        out = replaced
+    for command, symbol in _LATEX_SYMBOL.items():
+        out = out.replace(command, symbol)
+    out = re.sub(r"\\[()\[\]]", "", out)    # \( \) \[ \]
+    out = re.sub(r"\\[,;:! ]", " ", out)    # 排版用的细空格
+    out = out.replace("\\\\", " ")
+    out = out.replace("$", "")
+    return out.strip()
+
+
+def has_latex(text: str) -> bool:
+    """还剩下 `\\alpha` 这类没被翻掉的命令，说明模型写了我们翻不动的东西。"""
+    return bool(_LATEX_CMD.search(str(text or "")))
+
+
 def normalise_text(text: str) -> str:
     return _PUNCT.sub("", str(text or "")).lower()
 
@@ -71,6 +118,8 @@ _EXPR = re.compile(
     r"(\d+(?:\.\d+)?(?:/\d+)?)\s*([+\-×÷*/])\s*(\d+(?:\.\d+)?(?:/\d+)?)"
 )
 _PAREN = re.compile(r"（\s*([A-Za-z][A-Za-z' ]{1,20})\s*）|\(\s*([A-Za-z][A-Za-z' ]{1,20})\s*\)")
+#: 填空题的作答位：连续三个以上下划线。
+BLANK = re.compile(r"_{3,}")
 
 #: 常见不规则变化。只收六年级会出现的那一批；表外的词仍走后缀规则，不会因此误杀。
 _IRREGULAR = {
@@ -118,9 +167,25 @@ def _evaluate(left: str, operator: str, right: str) -> Fraction | None:
         return None
 
 
+def _expressions(stem: str) -> list[tuple[str, str, str]]:
+    """题干里真正的算式。
+
+    `3/8` 是分数，不是"3 除以 8"。正则会在找不到运算符时退化成把 `/` 当除号（真调里一道
+    "边长 3/8 米的周长"就被当成 3÷8 验算，算出 3/8，把正确答案 3/2 判成冲突）。所以
+    「除号两侧紧贴数字」的那种匹配一律不算算式。
+    """
+    found: list[tuple[str, str, str]] = []
+    for match in _EXPR.finditer(str(stem or "")):
+        left, operator, right = match.group(1), match.group(2), match.group(3)
+        if operator == "/" and match.group(0) == f"{left}/{right}":
+            continue
+        found.append((left, operator, right))
+    return found
+
+
 def check_math(stem: str, answer: str) -> dict | None:
     """题干里恰好一个算式时验算；否则返回 None 表示"方法 A 不适用"（转方法 B）。"""
-    matches = _EXPR.findall(str(stem or ""))
+    matches = _expressions(stem)
     if len(matches) != 1:
         return None
     left, operator, right = matches[0]
@@ -171,6 +236,52 @@ def normalise_answer(text: str) -> str:
     return re.sub(r"[\s，。、；：？！,.?:;!\"'（）()]+", "", str(text or "")).lower()
 
 
+_LETTER_ANSWER = re.compile(r"^(?:选项)?\s*([A-Ha-h])\s*(?:[.、:：)）].*)?$")
+_LABELS = "ABCDEFGH"
+
+
+def align_answer(value: str, options: list | None) -> str:
+    """把 `A` 和选项原文摆到同一个坐标系里。
+
+    2026-11-26 真调发现的坑：模型出选择题时 `correct_answer` 写选项原文，而方法 B 二次求解只
+    回一个 `A`。两边都对，字符串却不相等——五道题里四道被判 `answer_conflict`，一次消除都凑不齐。
+    """
+    text = str(value or "").strip()
+    match = _LETTER_ANSWER.match(text)
+    if match and options:
+        index = _LABELS.index(match.group(1).upper())
+        if 0 <= index < len(options):
+            return str(options[index])
+    return text
+
+
+#: 判断题的同一个答案有很多写法。真调里模型回 `√`，题目存 `正确`，字符串一比就"冲突"。
+_JUDGE = {
+    "正确": "正确", "对": "正确", "是": "正确", "√": "正确", "✓": "正确",
+    "t": "正确", "true": "正确", "yes": "正确",
+    "错误": "错误", "错": "错误", "否": "错误", "×": "错误", "✗": "错误",
+    "f": "错误", "false": "错误", "no": "错误",
+}
+
+
+def canonical_answer(value: str) -> str:
+    """把 `√ / 对 / T` 统一成 `正确`，`× / 错 / F` 统一成 `错误`；别的原样返回。"""
+    text = normalise_answer(value)
+    return _JUDGE.get(text, str(value or "").strip())
+
+
+def answer_matches(left: str, right: str, options: list | None = None) -> bool:
+    """两个答案是不是同一个：字母与选项原文等价，`正确` 与 `√` 等价，`8/3` 与 `24/9` 等价。"""
+    raw_left = align_answer(canonical_answer(left), options)
+    raw_right = align_answer(canonical_answer(right), options)
+    if normalise_answer(raw_left) == normalise_answer(raw_right):
+        return True
+    # 数值等价：真调里题目写 8/3、二次求解答 24/9，字符串一比就"冲突"，可它们是同一个数。
+    # 注意用未归一化的原文——normalise 会删掉小数点，1.5 会变成 15。
+    left_value, right_value = _to_fraction(raw_left), _to_fraction(raw_right)
+    return left_value is not None and right_value is not None and left_value == right_value
+
+
 def check_answer(item: dict, *, subject_name: str, llm_solve=None) -> dict:
     """V1：至少通过方法 A 或 B。A 通过直接放行；仅 B 通过要打 `llm_only`。"""
     stem = item.get("stem") or ""
@@ -196,7 +307,8 @@ def check_answer(item: dict, *, subject_name: str, llm_solve=None) -> dict:
     if solved is None:
         return {"passed": False, "method": "llm", "reason": "answer_unverified",
                 "expected": None, "llm_only": False}
-    same = normalise_answer(solved) == normalise_answer(answer)
+    options = item.get("options")
+    same = answer_matches(answer, solved, options)
     return {"passed": same, "method": "llm",
             "reason": None if same else "answer_conflict", "expected": str(solved)[:80],
             "llm_only": same}

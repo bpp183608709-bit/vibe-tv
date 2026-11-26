@@ -259,9 +259,11 @@ class Worker:
 
     def _clean(self, item: dict, causes: list[str]) -> tuple[dict, str | None]:
         """把模型输出规整成入库形状；规整不了就给出拒绝理由。"""
-        stem = str(item.get("stem") or "").strip()
+        stem = validator.plain_math(str(item.get("stem") or "").strip())
         if not stem:
             return {}, "empty_stem"
+        if validator.has_latex(stem):
+            return {}, "latex_residue"
         ability = str(item.get("ability_tag") or "").strip()
         if ability not in causes:
             return {}, "ability_mismatch"
@@ -271,14 +273,27 @@ class Worker:
         question_type = TYPE_MAP.get(str(item.get("question_type") or "").strip())
         if question_type is None:
             return {}, "unsupported_type"
-        answer = str(item.get("correct_answer") or "").strip()
+        answer = validator.plain_math(str(item.get("correct_answer") or "").strip())
         if not answer:
             return {}, "empty_answer"
+        if validator.has_latex(answer):
+            return {}, "latex_residue"
+        # 一次只留一个作答位置：两空三问的题，答案是一串分号分隔的片段，孩子端只有一个输入框，
+        # 二次求解也会把"正确吗"和"计算"答在一起（真调里就是 `正确；20/7；大` vs `20/7；大`）。
+        if "；" in answer or ";" in answer or len(validator.BLANK.findall(stem)) > 1:
+            return {}, "multi_blank_answer"
         options = item.get("options")
+        if question_type == "judge":
+            # 判断题存 `正确/错误` 两个词，不存 `√/×`：电视端点的是"正确"，别的写法一律判错。
+            answer = validator.canonical_answer(answer)
+            if answer not in ("正确", "错误"):
+                return {}, "bad_judge_answer"
         if question_type == "choice":
             if not isinstance(options, list) or not 2 <= len(options) <= 6:
                 return {}, "bad_options"
-            options = [str(option) for option in options]
+            options = [validator.plain_math(str(option)) for option in options]
+            if any(validator.has_latex(option) for option in options):
+                return {}, "latex_residue"
         else:
             options = None
         return {
@@ -288,7 +303,7 @@ class Worker:
             "stem": stem,
             "options": options,
             "correct_answer": answer,
-            "explanation": str(item.get("explanation") or "")[:120] or None,
+            "explanation": validator.plain_math(str(item.get("explanation") or ""))[:120] or None,
         }, None
 
     # -- 兜底 ---------------------------------------------------------------

@@ -55,8 +55,8 @@ def test_t3_prompt_contains_every_required_block():
 def test_t3b_over_budget_truncates_excludes_first():
     """T3b：超预算时先删已做题摘要——已有题摘要与主因线描述这时都还在。"""
     full = prompt_builder.build(**INPUT)
-    text = prompt_builder.build(**{**INPUT, "token_limit": 810})
-    assert prompt_builder.estimate_tokens(text) <= 810
+    text = prompt_builder.build(**{**INPUT, "token_limit": 960})
+    assert prompt_builder.estimate_tokens(text) <= 960
     assert prompt_builder.estimate_tokens(text) < prompt_builder.estimate_tokens(full)
     assert "3/4 × 8" not in text             # 已做过的两道被删
     assert "铁丝每段" in text                # 已有题还在
@@ -65,13 +65,13 @@ def test_t3b_over_budget_truncates_excludes_first():
 
 def test_t3b_then_drops_existing_then_hints():
     """继续收紧：先删已有题摘要，最后才退到"只留主因线名字"。"""
-    text = prompt_builder.build(**{**INPUT, "token_limit": 800})
-    assert prompt_builder.estimate_tokens(text) <= 800
+    text = prompt_builder.build(**{**INPUT, "token_limit": 940})
+    assert prompt_builder.estimate_tokens(text) <= 940
     assert "铁丝每段" not in text
     assert "- 理解意义：" in text
 
-    tight = prompt_builder.build(**{**INPUT, "token_limit": 750})
-    assert prompt_builder.estimate_tokens(tight) <= 750
+    tight = prompt_builder.build(**{**INPUT, "token_limit": 900})
+    assert prompt_builder.estimate_tokens(tight) <= 900
     assert "- 理解意义：" not in tight       # 描述退化成名字
     assert "【主因线】" in tight
 
@@ -79,7 +79,7 @@ def test_t3b_then_drops_existing_then_hints():
 def test_t3b_impossible_budget_raises_instead_of_sending():
     """连模板本身都放不下时抛 PromptTooLong：宁可失败，也不发一个必然被 API 拒的请求。"""
     with pytest.raises(prompt_builder.PromptTooLong):
-        prompt_builder.build(**{**INPUT, "token_limit": 700})
+        prompt_builder.build(**{**INPUT, "token_limit": 860})
 
 
 def test_difficulty_anchor_is_only_added_on_retry():

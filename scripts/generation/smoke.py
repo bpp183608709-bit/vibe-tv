@@ -46,6 +46,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="生成管道冒烟：真调一次 DeepSeek，只看不写")
     parser.add_argument("--count", type=int, default=0, help="题目总数，默认按样例配比（5）")
     parser.add_argument("--show", action="store_true", help="打印模型原始输出")
+    parser.add_argument("--verify", action="store_true",
+                        help="逐题跑第一关（答案自校验，会再花 5 次短请求）")
     parser.add_argument("--config", default="", help="配置文件路径，默认 config/generation.yaml")
     args = parser.parse_args(argv)
 
@@ -116,15 +118,28 @@ def main(argv: list[str] | None = None) -> int:
         _say(f"数量不对   : 要 {total} 道，给 {len(items)} 道")
     _say("")
 
+    conflicts = 0
     for index, item in enumerate(items, start=1):
         options = item.get("options") or []
-        _say(f"[{index}] {item.get('difficulty')} / {item.get('ability_tag')} / {item.get('type')}")
+        _say(f"[{index}] {item.get('difficulty')} / {item.get('ability_tag')} / {item.get('question_type')}")
         _say(f"    题干：{item.get('stem')}")
         if options:
             _say(f"    选项：{' | '.join(str(option) for option in options)}")
         _say(f"    答案：{item.get('correct_answer')}")
         if item.get("explanation"):
             _say(f"    解析：{item.get('explanation')}")
+        if args.verify:
+            verdict = validator.check_answer(
+                item, subject_name=SAMPLE["subject_name"],
+                llm_solve=lambda it: client.solve(it, subject_name=SAMPLE["subject_name"]))
+            if verdict["passed"]:
+                _say(f"    自校验：通过（{verdict['method']}"
+                     f"{'，仅靠二次求解' if verdict['llm_only'] else ''}）")
+            else:
+                conflicts += 1
+                expected = verdict.get("expected")
+                _say(f"    自校验：**不通过**（{verdict['method']} / {verdict['reason']}）"
+                     + (f"，模型算出 {expected}" if expected else ""))
     _say("")
 
     stems = [str(item.get("stem") or "") for item in items]
@@ -141,6 +156,9 @@ def main(argv: list[str] | None = None) -> int:
         _say(f"  撞车：{worst_pair[0]} … / {worst_pair[1]} …")
 
     _say("")
+    if args.verify:
+        _say(f"自校验结论：{len(items) - conflicts}/{len(items)} 道通过"
+              + ("，其余会被第一关拦下并重试" if conflicts else ""))
     _say("下一步：把上面 5 道的答案自己算一遍。答案错一道，这条管道就不该上线。")
     return 0
 

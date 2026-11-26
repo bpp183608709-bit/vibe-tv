@@ -144,3 +144,76 @@ def test_parse_items_tolerates_code_fences():
 def test_parse_items_reports_broken_output_without_crashing():
     items, problems = validator.parse_items("抱歉，我无法完成")
     assert items == [] and problems == ["output_not_json"]
+
+
+def test_latex_is_rewritten_into_the_bank_style():
+    """真调发现的：模型会给 `\\frac{3}{8}`，而题库 1917 道题全写 `3/8`，电视端也没有渲染器。"""
+    assert validator.plain_math(r"\frac{3}{8} × 4 表示 4 个 \frac{3}{8} 相加") == "3/8 × 4 表示 4 个 3/8 相加"
+    assert validator.plain_math(r"计算：\dfrac{5}{12} \times 3") == "计算：5/12 × 3"
+    assert validator.plain_math(r"$\frac{15}{12}$ 约分") == "15/12 约分"
+    assert validator.plain_math(r"\frac{a+1}{b}") == "(a+1)/b"
+
+
+def test_plain_text_stays_untouched():
+    """题库写法本来就没有反斜杠，别把正常题干改坏。"""
+    normal = "3/8 × 4 表示 4 个 3/8 相加，结果是（  ）。"
+    assert validator.plain_math(normal) == normal
+    assert validator.plain_math("") == ""
+
+
+def test_untranslatable_latex_command_is_flagged():
+    """`\\alpha` 这类翻不掉的命令留着就是给孩子看反斜杠，宁可判不合格。"""
+    assert validator.has_latex(r"角 \alpha 的度数") is True
+    assert validator.has_latex("角 A 的度数") is False
+    assert validator.has_latex(validator.plain_math(r"\frac{3}{8}")) is False
+
+
+def test_letter_and_option_text_are_recognised_as_the_same_answer():
+    """真调发现的坑：题目答案写选项原文，方法 B 只回一个 `A`，五道题四道被误判冲突。"""
+    item = {"stem": "下面哪个说法是正确的？", "correct_answer": "先算分子再约分",
+            "options": ["先算分子再约分", "先算分母", "两者都行"]}
+    verdict = validator.check_answer(item, subject_name="数学", llm_solve=lambda _: "A")
+    assert verdict["passed"] is True
+    assert verdict["method"] == "llm" and verdict["llm_only"] is True
+
+
+def test_option_text_on_the_other_side_also_matches():
+    """反向同样要成立：题目答案存字母，二次求解回原文。"""
+    item = {"stem": "这句话对不对？", "correct_answer": "A", "options": ["正确", "错误"]}
+    assert validator.check_answer(item, subject_name="数学",
+                                  llm_solve=lambda _: "正确")["passed"] is True
+
+
+def test_a_real_conflict_survives_the_alignment():
+    """归一化不能变成"怎么都算对"：答错仍然要判冲突。"""
+    item = {"stem": "这句话对不对？", "correct_answer": "正确", "options": ["正确", "错误"]}
+    verdict = validator.check_answer(item, subject_name="数学", llm_solve=lambda _: "B")
+    assert verdict["passed"] is False and verdict["reason"] == "answer_conflict"
+    assert validator.align_answer("B", ["正确", "错误"]) == "错误"
+
+
+def test_judgement_words_and_ticks_are_the_same_answer():
+    """判断题：题目存 `正确`，方法 B 回 `√`——这仍然是同一句话。"""
+    item = {"stem": "这句话对不对？", "correct_answer": "正确", "options": ["正确", "错误"]}
+    assert validator.check_answer(item, subject_name="数学",
+                                  llm_solve=lambda _: "√")["passed"] is True
+    assert validator.canonical_answer("对") == "正确"
+    assert validator.canonical_answer("×") == "错误"
+    assert validator.canonical_answer("13/3") == "13/3"
+
+
+def test_a_fraction_literal_is_not_read_as_division():
+    """`3/8` 是分数。真调里"边长 3/8 米的周长"被当成 3÷8，把正确答案 3/2 判成了冲突。"""
+    assert validator.check_math("一个正方形的边长是 3/8 米，它的周长是多少米？", "3/2") is None
+    verdict = validator.check_math("计算 3/8 × 4", "3/2")
+    assert verdict is not None and verdict["passed"] is True
+    wrong = validator.check_math("计算 3/8 × 4", "3/8")
+    assert wrong is not None and wrong["passed"] is False
+
+
+def test_equivalent_values_are_the_same_answer():
+    """真调里题目写 8/3、二次求解答 24/9。数学上相等，字符串不等。"""
+    assert validator.answer_matches("8/3", "24/9") is True
+    assert validator.answer_matches("3/2", "1.5") is True
+    assert validator.answer_matches("3/2", "3/8") is False
+    assert validator.answer_matches("4 个 3/7 相加", "4个3/7相加") is True

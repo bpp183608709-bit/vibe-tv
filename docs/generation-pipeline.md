@@ -307,6 +307,21 @@ WantedBy=multi-user.target
 
 `TimeoutStopSec` 要大于 `queue.task_timeout_seconds`，否则优雅关闭会被 systemd 强杀。
 
+### 10.7 别用 `pgrep -f` 找进程（踩过一次）
+
+`pgrep -f "server.app.api"` 会把**生产进程**一起匹配进来——临时实例和生产实例是同一条命令行。
+2026-11-26 夜给 smoke 收尾时就这么把生产主进程 SIGTERM 掉了：`Restart=on-failure` 对退出码 0 不
+重启，服务停在 `inactive`，直到下一次 `systemctl is-active` 才发现，`systemctl start wrong-quiz`
+才拉回来。停机窗口约两分钟（00:32–00:34），期间 `8443 / 9443 / 8100` 全部不通。
+
+临时实例要定位进程，用父进程反查：
+
+```bash
+runuser -u wrongquiz -- ... & RUNUSER=$!
+PID=$(pgrep -P $RUNUSER | head -1)     # 只认 runuser 的直接子进程
+kill -TERM $PID
+```
+
 ## 十一、数据库
 
 三张表，与既有 `gen_task` **不合并**：那张表是为模板生成留的（`route ENUM('template')` 是防合流的
@@ -448,23 +463,36 @@ WantedBy=multi-user.target
 
 - `http.client` 做到了连接 10 秒、读取 60 秒分离；**没有**实现"总时长硬上限"——一次慢速滴流的
   响应仍可能超过 60 秒。
-- 没有 `DEEPSEEK_API_KEY`，以上全部只在 mock 上验证过。真实调用见 §12.8。
+- ~~没有 `DEEPSEEK_API_KEY`~~ → 2026-11-26 夜已在生产服务器真调 6 次，见 §14。
 
 ### 12.8 上线前的唯一人工验收
 
+**服务器上不需要任何人交出密钥。** 密钥在 tvault 里，用服务自己的凭证目录跑就行：
+
 ```bash
-export DEEPSEEK_API_KEY=...            # 只在当前 shell，不写文件
-python -m server.app.llm ping          # 证明密钥、DNS、TLS、模型名都对
-python -m scripts.generation.smoke --show
+cd /opt/wrong-quiz                                  # 代码要在，scripts/ 与 config/ 是必漏项
+runuser -u wrongquiz -- env \
+  CREDENTIALS_DIRECTORY=/run/credentials/wrong-quiz.service \
+  TVAULT_DIR=/var/lib/tvault/wrong-quiz \
+  /usr/local/bin/tvault-run.sh wrong-quiz \
+  /opt/wrong-quiz/.venv/bin/python -m scripts.generation.smoke --verify
 ```
 
-`smoke` 会打印耗时、`usage`、`finish_reason`、难度分布、逐题答案和批内最高相似度。**五道题的答案
+`--verify` 会逐题跑第一关（多花 5 次短请求，约 1 分钱），把"这道题能不能进库"直接告诉你。
+`smoke` 打印耗时、`usage`、`finish_reason`、难度分布、逐题答案、批内最高相似度。**五道题的答案
 自己算一遍**；错一道，这条管道就不该上线。
+
+生产服务自己的健康检查已经能回答"密钥在不在"，不用调 API：
+
+```bash
+curl -s http://127.0.0.1:8100/healthz
+# {"status": "ok", "model": "deepseek-flash", "key_present": true, "uptime_s": 493}
+```
 
 ## 十三、已知限制（如实）
 
-1. **没有真实调用过 DeepSeek**。本轮没有 `DEEPSEEK_API_KEY`，所有测试都用 mock。prompt 的实际
-   产出质量（5 道题的难度分布、答案正确率、题干自然度）未经验证，第一次上线应先小样本观察。
+1. ~~没有真实调用过 DeepSeek~~ → 已真调 6 次（§14），最后一轮 5 道全过、答案人工复核全对。
+   难度分布每次都精确对上。仍然只是**一个节点、六个样本**，不能代表语文/英语。
 2. **方法 A 覆盖有限**：数学只认题干里恰好一个算式，英语只认"用所给词适当形式填空"，
    其余全靠方法 B。等于说大部分题的答案正确性依赖模型自己给自己判卷，`llm_only` 标记就是给
    这件事留的账。
@@ -474,3 +502,27 @@ python -m scripts.generation.smoke --show
    第四张表，代价是只保留最近一次失败任务的那批题。
 5. **单 Worker**。多 Worker 时认领靠带条件的 UPDATE 仍然安全，但没有做过压测。
 6. **`stem_len` 不更新**：生成题的 `stem` 长度没有单独列，难度初筛实时算，不影响判断。
+
+## 十四、真调校准（2026-11-26）
+
+验证方式：代码解包到 `/opt/wrong-quiz/local/smoke`（临时目录，跑完已删），密钥由 `tvault-run.sh`
+注入，不写库、不碰生产进程。共 6 次调用，`deepseek-flash`、`thinking=off`、3 秒上下、每次约
+1200 token。
+
+**mock 全绿、真调第一轮只有 1/5 通过**，下面 6 条是 mock 永远抓不到的：
+
+| 现象 | 修法 | 落点 |
+|---|---|---|
+| 题干出现 `\frac{3}{8}` | 入库前 `plain_math()` 转成 `3/8`；翻不掉的 `\alpha` 判 `latex_residue` | `validator.py` / `worker._clean` |
+| 选择题 4/5 判冲突 | 题目答案存选项原文、方法 B 只回 `A` → `align_answer()` 两个方向对齐 | `validator.py` |
+| 判断题 `√` vs `正确` | `canonical_answer()` 归一；判断题入库统一存 `正确/错误`，别的写法判 `bad_judge_answer` | `validator.py` / `worker._clean` |
+| `3/8` 被当成 3÷8 验算 | `_expressions()`：除号两侧紧贴数字不算算式 | `validator.py` |
+| `8/3` vs `24/9` 判冲突 | `answer_matches()` 追加数值比较（`Fraction`，`1.5` 也认） | `validator.py` / `session._grade_generated` |
+| 两空题 `20/7；大` | 答案含分号或题干两个 `____` → `multi_blank_answer`；prompt 第 6 条写死"每题一个作答位置" | `worker._clean` / `prompt_builder` |
+
+改完之后最后一轮 5/5 通过，五道题的答案人工复核全对。`llm_only` 比例 4/5（方法 A 只覆盖单算式
+填空），与设计预期一致。
+
+**还没校准的三科**：这次只打了数学 `math-6up-d01` 一个节点。语文的"口语交际/习作"类节点、英语的
+语法填空能不能出成机器可判的题，没有真调过——上线后按科目各跑一次 `smoke --config` 指向对应
+样例再定。

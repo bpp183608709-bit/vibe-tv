@@ -399,3 +399,44 @@ def test_unknown_ability_line_is_rejected(gen_db, cfg, add_weakness, fake_client
     assert task["status"] == store.STATUS_FAILED
     assert "ability_mismatch" in str(task["error"])
     assert _generated_count(gen_db, task_id) == 0
+
+
+def test_latex_from_the_model_is_stored_as_plain_text(gen_db, cfg, add_weakness, fake_client):
+    """2026-11-26 真调第一次看到 `\\frac{3}{8}`：题库 1917 道题全写 `3/8`，电视端不渲染公式。
+
+    不指望 prompt 就能管住（同一天第二次真调又换了写法），所以在入库前做确定性替换。
+    """
+    _make_task(gen_db, cfg, add_weakness)
+    batch = make_batch(0)
+    batch[0] = dict(batch[0], stem=batch[0]["stem"] + r"，写成 \frac{3}{8} \times 4")
+    task = _run(gen_db, cfg, fake_client([batch]))
+    stems = [row["stem"] for row in gen_db.query(
+        "SELECT stem FROM generated_question WHERE task_id = ?", (task["task_id"],))]
+    assert stems, "一道都没入库"
+    assert all("\\" not in stem for stem in stems)
+    assert any("3/8 × 4" in stem for stem in stems)
+
+
+def test_untranslatable_latex_command_does_not_reach_the_bank(gen_db, cfg, add_weakness,
+                                                            fake_client):
+    """`\\alpha` 这种翻不掉的命令留着就是给孩子看反斜杠，判不合格并重试。"""
+    _make_task(gen_db, cfg, add_weakness)
+    batch = make_batch(0)
+    batch[0] = dict(batch[0], stem=batch[0]["stem"] + r"，求 \alpha 的度数")
+    task = _run(gen_db, cfg, fake_client([batch, make_batch(5)]))
+    assert "latex_residue" in str(task["error"])
+    stored = [row["stem"] for row in gen_db.query("SELECT stem FROM generated_question")]
+    assert all("\\alpha" not in stem for stem in stored)
+
+
+def test_two_blank_question_is_rejected(gen_db, cfg, add_weakness, fake_client):
+    """真调里出现过"先算再说明"的两空题：答案 `20/7；大`，二次求解答 `正确；20/7；大`。
+
+    孩子端只有一个输入框，这种题判不了，所以按形状直接拦下，而不是指望二次求解对得上。
+    """
+    _make_task(gen_db, cfg, add_weakness)
+    batch = make_batch(0)
+    batch[0] = dict(batch[0], stem="请先算 4/7 × 5 = ____，再说明结果比 4/7 大还是小：____",
+                    correct_answer="20/7；大")
+    task = _run(gen_db, cfg, fake_client([batch, make_batch(5)]))
+    assert "multi_blank_answer" in str(task["error"])
