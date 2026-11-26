@@ -327,10 +327,6 @@ def main(argv: list[str] | None = None) -> int:
     import argparse
     import signal
 
-    from server.app.db import default_db
-
-    from .config import load
-
     parser = argparse.ArgumentParser(description="消除阶段生成 Worker")
     parser.add_argument("--once", action="store_true", help="只跑一轮，便于调试")
     parser.add_argument("--dsn", default=None)
@@ -338,9 +334,28 @@ def main(argv: list[str] | None = None) -> int:
 
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s %(message)s")
-    db = default_db(dsn=args.dsn) if args.dsn else default_db()
-    db.connect()
-    worker = Worker(db, load())
+
+    # 启动即校验：密钥缺失 -> exit(78)。放在 argparse 之后，`--help` 不该要求密钥。
+    from .config import ConfigError, load
+    from .credentials import load_api_key
+
+    load_api_key()
+    try:
+        cfg = load()
+    except ConfigError as exc:
+        log.error("FATAL: 生成配置无效：%s", exc)
+        return 78
+
+    from server.app.db import default_db
+
+    try:
+        db = default_db(dsn=args.dsn) if args.dsn else default_db()
+        db.connect()
+    except Exception as exc:  # noqa: BLE001 - 连接失败要一句话，不要栈
+        log.error("FATAL: 数据库连接失败（%s），检查 QUIZ_DSN", type(exc).__name__)
+        return 75
+
+    worker = Worker(db, cfg)
 
     if args.once:
         worker.run_once()

@@ -326,7 +326,142 @@ mysql quiz < server/db/migrate-2026-11-22-generation.sql    # 全是 CREATE TABL
 
 **本轮未在生产执行**。上线前必须先跑这条迁移，否则 `trigger` 会抛异常（被吞掉，功能静默失效）。
 
-## 十二、已知限制（如实）
+## 十二、调用层与生产适配
+
+这一节回答"为什么代码长这样"，也是上线前逐条打勾的清单。
+
+### 12.1 只有一个传输层
+
+`scripts/generation/deepseek.py` 一度自己实现过 HTTP、重试和并发。写完才发现
+`server/app/llm/client.py` 已经按同一份部署规范写好了：`http.client`（连接 10 秒、读 60 秒分开）、
+退避 1s → 2s → 4s 加 30% 抖动、401/402/400/422 不重试、并发 8、日志只记事件名。两套并存的结果
+一定是其中一套先腐坏，而腐坏的那套通常没人看。
+
+现在分工是死的：
+
+| 关注点 | 落点 | 生成管道做什么 |
+|---|---|---|
+| 密钥 | `credentials.load_api_key()` / `llm.require_key()` | 进程入口调用一次，缺失 exit 78 |
+| 超时 | `llm.CONNECT_TIMEOUT=10` / `TOTAL_TIMEOUT=60` | 只把 `api.timeout_seconds` 传进去 |
+| 重试与退避 | `llm.RETRY_DELAYS=(1,2,4)` + 30% 抖动 | 不做，只用 `retryable` 决定降级 |
+| 并发上限 | `llm.DEFAULT_CONCURRENCY=8`（`DEEPSEEK_CONCURRENCY` 可覆盖） | 不做 |
+| 日志 | `llm.event()`：`level= event=` 加数字字段 | 不做 |
+| 模型名 | `config/generation.yaml` → `chat(model_name=)` | 传配置值 |
+| 内容校验 | 本仓库 `scripts/generation/validator.py` | 三道关 |
+
+`DeepSeekClient` 现在只做三件事：翻译配置、把 `LLMError` 换成 `ApiError`（Worker 只认识
+`.code` / `.retryable`）、拼方法 B 的 prompt。
+
+### 12.2 密钥的唯一路径
+
+```
+/etc/tvault/wrong-quiz-pass.env  (0400 root:root)
+  → systemd LoadCredential
+  → /run/credentials/wrong-quiz.service/pass.env
+  → /usr/local/bin/tvault-run.sh 解密并注入
+  → 进程环境变量 DEEPSEEK_API_KEY
+  → credentials.load_api_key()
+```
+
+- 不落盘、不进配置文件、不进命令行（`ps` 可见）、不缓存。
+- 缺失时 `exit(78)`（EX_CONFIG），stderr 只有一句 `FATAL: DEEPSEEK_API_KEY 未注入，请检查 tvault 凭证`。
+- 日志里连"长度/前缀"都不出现；`test_transport_logs_never_contain_the_key` 用真实值扫全文。
+
+### 12.3 `thinking` 必须显式关
+
+V4.1 在部分通道默认开启思考。不传 `thinking` 字段不等于关闭它——那只是"用服务端默认"。
+生成 5 道题的 JSON 一旦被 `reasoning_content` 占满 `max_tokens`，返回就是半截 JSON，
+`parse_items` 直接 0 道，任务白跑一次还花了钱。
+
+所以 `chat(thinking=False)` 会显式发 `{"type": "disabled"}`。`thinking=None` 是留给"确实要默认值"
+的逃生口，不是默认值。
+
+### 12.4 重试不叠加
+
+传输层最多 4 次 HTTP（初次 + 3 次重试），耗尽后抛 `retryable=False`。Worker 看到 `False` 直接
+降级，不再 `continue`。若两层都重试，最坏是 3 × 4 = 12 次请求，钱和延迟都翻四倍。
+
+| 状态 | 传输层 | Worker |
+|---|---|---|
+| 429 / 500 / 502 / 503 / 504 | 退避重试，最多 3 次 | 收到 `retryable=False`，降级 |
+| 网络超时 | 同上 | 同上 |
+| 401 | 不重试，标 degraded | 降级 |
+| 402 | 不重试，ERROR + 余额告警 | 降级 |
+| 400 / 422 | 不重试，记 `bad_request` | 降级 |
+
+### 12.5 生产部署清单（云端 + 瘦客户端）
+
+拓扑固定：服务端与家长 H5 在 ECS，电视只是答题前端。因此——
+
+- **Worker 是独立 systemd unit，不塞进 `wrong-quiz.service`**：它崩了不能影响答题；答题服务重启
+  也不该打断一个正在生成的批次。
+- **`/opt/wrong-quiz` 对服务只读**：Worker 不写日志文件、不写 SQLite、不用 `/tmp` 暂存。日志全走
+  stderr，由 journald 收走。
+- **三样最容易漏的东西**：`scripts/`、`config/`、`knowledge-eval/data/`。生产目录下原本没有前两个，
+  只 rsync `server/` 会让 Worker 启动即 `ImportError`，导入器会导 0 题。
+- **密钥不要写进 unit**：`EnvironmentFile` 只放 `QUIZ_DSN` 之类；`DEEPSEEK_API_KEY` 由
+  `tvault-run.sh` 注入。在 unit 里写 `Environment=DEEPSEEK_API_KEY=...` 等于把密钥写进
+  `/etc/systemd/system/`，一 `systemctl cat` 就泄露。
+
+```ini
+# /etc/systemd/system/wrong-quiz-worker.service
+[Unit]
+Description=Quiz question generation worker
+After=network-online.target mysql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=wrongquiz
+Group=tvault
+WorkingDirectory=/opt/wrong-quiz
+EnvironmentFile=-/opt/wrong-quiz/deploy.env
+ExecStart=/usr/bin/python3 -m scripts.generation.worker
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+KillSignal=SIGTERM
+Nice=10
+MemoryMax=256M
+CPUQuota=50%
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/opt/wrong-quiz
+
+[Install]
+WantedBy=multi-user.target
+```
+
+**停止语义**：SIGTERM 只置位，让在途请求跑完。若超过 30 秒被 SIGKILL，任务留在 `running`，
+由 `queue.running_stale_seconds=300` 回收、`queue.max_reclaim=1` 限制次数——不会无限重跑。
+
+监控用同样形态的 unit + timer，每 6 小时跑一次 `python -m scripts.generation.monitor`。
+
+### 12.6 依赖
+
+不新增。HTTP 走标准库；`server/requirements.txt` 仍然只有 `pymysql` 与 `sympy`。
+1.6 GB 的机器上，每多一个常驻依赖都是风险。
+
+### 12.7 如实说明的差距
+
+- `http.client` 做到了连接 10 秒、读取 60 秒分离；**没有**实现"总时长硬上限"——一次慢速滴流的
+  响应仍可能超过 60 秒。
+- 没有 `DEEPSEEK_API_KEY`，以上全部只在 mock 上验证过。真实调用见 §12.8。
+
+### 12.8 上线前的唯一人工验收
+
+```bash
+export DEEPSEEK_API_KEY=...            # 只在当前 shell，不写文件
+python -m server.app.llm ping          # 证明密钥、DNS、TLS、模型名都对
+python -m scripts.generation.smoke --show
+```
+
+`smoke` 会打印耗时、`usage`、`finish_reason`、难度分布、逐题答案和批内最高相似度。**五道题的答案
+自己算一遍**；错一道，这条管道就不该上线。
+
+## 十三、已知限制（如实）
 
 1. **没有真实调用过 DeepSeek**。本轮没有 `DEEPSEEK_API_KEY`，所有测试都用 mock。prompt 的实际
    产出质量（5 道题的难度分布、答案正确率、题干自然度）未经验证，第一次上线应先小样本观察。

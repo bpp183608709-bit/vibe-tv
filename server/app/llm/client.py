@@ -213,10 +213,11 @@ def chat(
     temperature: float = 0.7,
     max_tokens: int = 2048,
     json_mode: bool = False,
-    thinking: bool = False,
+    thinking: bool | None = False,
     reasoning_effort: str = "high",
     interactive: bool = False,
     timeout: float | None = None,
+    model_name: str | None = None,
 ) -> dict:
     """Call `/chat/completions` and return the decoded response body.
 
@@ -225,12 +226,21 @@ def chat(
     `presence_penalty` (DeepSeek ignores both, and sending them invites the reader to believe they do
     something).
 
+    `thinking=False` sends `{"type": "disabled"}` explicitly. Not sending the field is *not* the same
+    thing: V4.1 defaults to thinking on some channels, and a batch of five questions then spends its
+    `max_tokens` budget on `reasoning_content` and comes back truncated. `thinking=None` is the
+    escape hatch for a caller that knows it wants the server default.
+
     `json_mode` sets `response_format`. DeepSeek rejects that with a 400 unless the word "json" also
     appears in the conversation, which is the caller's job — `prompts.py` does it.
+
+    `model_name` overrides the environment's model for one call. The generation pipeline keeps its
+    model in `config/generation.yaml`; without this parameter that file would be a comment, not a
+    setting.
     """
     key = require_key()
     payload: dict = {
-        "model": model(),
+        "model": model_name or model(),
         "messages": messages,
         "stream": False,
         "temperature": temperature,
@@ -238,10 +248,10 @@ def chat(
     }
     if json_mode:
         payload["response_format"] = {"type": "json_object"}
-    if thinking:
+    if thinking is True:
         payload["thinking"] = {"type": "enabled"}
         payload["reasoning_effort"] = reasoning_effort
-    if interactive:
+    elif thinking is False or interactive:
         payload["thinking"] = {"type": "disabled"}
 
     budget = timeout or (INTERACTIVE_TIMEOUT if interactive else TOTAL_TIMEOUT)

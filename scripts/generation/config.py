@@ -149,6 +149,8 @@ class Config:
             raise ConfigError("api.prompt_token_limit 必须为正数")
         if float(self.get("validation.similarity_threshold")) <= 0:
             raise ConfigError("validation.similarity_threshold 必须为正数")
+        if float(self.get("api.timeout_seconds")) <= 0:
+            raise ConfigError("api.timeout_seconds 必须为正数")
 
     def get(self, dotted: str, default: Any = None) -> Any:
         node: Any = self.data

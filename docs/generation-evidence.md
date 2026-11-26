@@ -7,7 +7,7 @@
 ```bash
 cd knowledge-eval
 python -m pytest tests/test_generation_*.py -q
-# 74 passed, 1 skipped        （2026-11-22，无 DEEPSEEK_API_KEY）
+# 90 passed, 1 skipped        （2026-11-27，无 DEEPSEEK_API_KEY）
 ```
 
 `1 skipped` 是唯一会真联网的冒烟用例（`test_t14_live_smoke_is_optional`），CI 里没有密钥时跳过，
@@ -17,7 +17,7 @@ python -m pytest tests/test_generation_*.py -q
 
 | 命令 | 结果 |
 |---|---|
-| `python -m pytest knowledge-eval/tests -q` | **238 passed, 1 skipped**（本轮之前 164；生成管道新增 75 条 = 74 passed + 1 skipped） |
+| `python -m pytest knowledge-eval/tests -q` | **254 passed, 1 skipped**（生成管道 91 条 = 90 passed + 1 skipped；其中 21 条是 2026-11-27 补的调用层契约） |
 | `.venv/bin/python server/tools/acceptance.py` | **256/256 passed** |
 | `.venv/bin/python server/tools/check_schema_parity.py` | **ok（31 tables, 328 columns）** |
 | `knowledge-eval/scripts/check_schema.py` | ok（1917 题，题库规模未变） |
@@ -35,7 +35,7 @@ python -m pytest tests/test_generation_*.py -q
 | `tests/test_generation_worker.py` | 18 | T7 / T9 / T10 / T6b / Q1 / Q2 / V4 / 集成 1–6 / 负样本 |
 | `tests/test_generation_monitor.py` | 10 | T11 / T12 / T13 / R2 / R3 / R4 |
 | `tests/test_generation_session.py` | 12 | T8 / S1 / S2 / 兜底边界 |
-| `tests/test_generation_api.py` | 6（1 skip） | T14 / 错误分类 / 成本参数 |
+| `tests/test_generation_api.py` | 21（1 skip） | T14 / 错误分类 / 重试退避 / 并发上限 / 日志脱敏 / 配置翻译 |
 
 ## 1. 单元测试 T1–T14
 
@@ -58,7 +58,7 @@ python -m pytest tests/test_generation_*.py -q
 | T11 | `usage_count=10`、`correct_rate=0.05` → suspended | `test_generation_monitor.py::test_always_wrong_is_suspended_after_ten_uses`<br>`::test_always_right_is_suspended_too`（> 0.95 同样异常）<br>`::test_low_usage_is_never_suspended`（9 次不动）<br>`::test_normal_rate_stays_active`（0.7 不动） | ✅ |
 | T12 | 连扫两次只 suspend 一次，队列一条 | `::test_second_scan_does_not_duplicate` | ✅ |
 | T13 | passed → active；rejected → 永久下架 | `::test_pass_restores_active`<br>`::test_reject_is_permanent`<br>`::test_only_suspended_can_be_reviewed`<br>`::test_rejected_stem_still_blocks_regeneration`（R2 后半句：rejected 的题干仍在去重语料里） | ✅ |
-| T14 | 集成测试必须 mock；无 `DEEPSEEK_API_KEY` 时跳过而非失败 | `test_generation_api.py::test_t14_live_smoke_is_optional`（skipif）<br>其余 73 条全部注入 `conftest.FakeClient`，不构造真客户端 | ✅ 1 skipped |
+| T14 | 集成测试必须 mock；无 `DEEPSEEK_API_KEY` 时跳过而非失败 | `test_generation_api.py::test_t14_live_smoke_is_optional`（skipif）<br>其余 89 条全部注入 `conftest.FakeClient` 或 monkeypatch `llm._post`，不构造真连接 | ✅ 1 skipped |
 
 ## 2. 集成测试（6 个场景）
 

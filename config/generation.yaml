@@ -6,7 +6,9 @@
 # 数值来自任务规格，除非注明来源。调阈值请连同 docs/generation-pipeline.md 一起改。
 
 api:
-  model: deepseek-chat
+  # deepseek-chat / deepseek-reasoner 已于 2026-07-24 15:59 UTC 停用；
+  # 现在这两个名字对应 V4-Flash 的两种模式，官方要求改填 deepseek-flash。
+  model: deepseek-flash
   base_url: https://api.deepseek.com
   # 密钥不落盘：只认这个环境变量名。
   api_key_env: DEEPSEEK_API_KEY
@@ -14,7 +16,11 @@ api:
   # Prompt 输入上限。超出按「已做题摘要 → 已有题摘要 → 主因线描述」顺序截断。
   prompt_token_limit: 8000
   temperature: 0.7
-  timeout_seconds: 90
+  # 单次请求的总超时。连接超时 10 秒、重试与退避策略由 server/app/llm/client.py 统一控制，
+  # 不在这里重复配置——两套超时最后一定对不上。
+  timeout_seconds: 60
+  # json_object 或留空。API 要求 prompt 里出现 "json" 字样，代码会再检查一次。
+  response_format: json_object
 
 queue:
   poll_seconds: 5

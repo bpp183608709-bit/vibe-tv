@@ -10,5 +10,10 @@
 
 pymysql>=1.1,<2.0
 
+# Deliberately not listed: httpx / requests / openai. The model API is called with `http.client`
+# (server/app/llm/client.py), which is the only stdlib transport that lets connect (10 s) and read
+# (60 s) timeouts be set separately. On a 1.6 GB box there is no reason to add three packages to get
+# the same two numbers.
+
 # Not a runtime dep: the question importer and the seed generator use it to recompute the maths (E6).
 sympy>=1.13,<2.0
