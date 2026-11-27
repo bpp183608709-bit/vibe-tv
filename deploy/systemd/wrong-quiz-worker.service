@@ -1,0 +1,52 @@
+# 生成管道 Worker：独立单元，不塞进 wrong-quiz.service。
+# 崩了不能影响答题；答题服务重启也不该打断一个正在生成的批次。
+#
+# 与主服务共用同一套凭证链：LoadCredential → tvault-run.sh → 进程环境变量。
+# 密钥不进 unit（unit 里的 Environment= 一 systemctl cat 就泄露）。
+
+[Unit]
+Description=错题系统 · 题目生成 Worker
+After=network-online.target mysql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=wrongquiz
+Group=tvault
+WorkingDirectory=/opt/wrong-quiz
+
+# 非密钥参数（QUIZ_DSN、DEEPSEEK_CONCURRENCY 等）
+EnvironmentFile=-/opt/wrong-quiz/deploy.env
+Environment=TVAULT_DIR=/var/lib/tvault/wrong-quiz
+
+# 主密码由 systemd 以 root 读取，投递到仅本服务可见的凭证目录
+LoadCredential=pass.env:/etc/tvault/wrong-quiz-pass.env
+
+# 必须用应用自带的 venv：系统 python 没有 pymysql（主服务 bin/app 同样走 .venv）。
+ExecStart=/usr/local/bin/tvault-run.sh wrong-quiz /opt/wrong-quiz/.venv/bin/python -m scripts.generation.worker
+
+# 只在异常退出时重启。SIGTERM 优雅退出码 0，不会被循环拉起。
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+KillSignal=SIGTERM
+
+Nice=10
+MemoryMax=256M
+CPUQuota=50%
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+# /opt/wrong-quiz：只读代码（Worker 不写日志/临时文件）
+# /var/lib/tvault/wrong-quiz：TinyVault 启动时 chmod 加固目录并写审计日志
+ReadWritePaths=/opt/wrong-quiz /var/lib/tvault/wrong-quiz
+
+[Install]
+WantedBy=multi-user.target

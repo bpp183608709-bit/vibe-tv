@@ -14,12 +14,12 @@
 | 仓库 | 本地 `/Volumes/个人/code/aerial-tv-main`，远端 `github.com/bpp183608709-bit/vibe-tv`，分支 `main` |
 | 同步状态 | 与远端 `main` 同步（2026-11-19 推送至 `896bf43`） |
 | 服务器 | 阿里云 ECS，Ubuntu 22.04，`47.95.198.148`，root 用 `~/.ssh/misty_deploy` 登录 |
-| 服务 | systemd `wrong-quiz.service`，`/opt/wrong-quiz`，一进程三监听：**443 家长页（`tvparent.vibedemo.cn`）/ 9443 电视 / 8100 loopback**，没有 nginx。备案前家长页临时在 8443 |
-| 数据库 | MySQL 8 `quiz`（生产）、`quiz_acceptance`（验收库，每次重建）、`quiz_restore`（恢复演练） |
+| 服务 | systemd `wrong-quiz.service`（答题/H5）+ `wrong-quiz-worker.service`（生题队列），`/opt/wrong-quiz`，一进程三监听：**443 家长页（`tvparent.vibedemo.cn`）/ 9443 电视 / 8100 loopback**，没有 nginx |
+| 数据库 | MySQL 8 `quiz`（生产，**31 表**）、`quiz_acceptance`（验收库，每次重建）、`quiz_restore`（恢复演练） |
 | 证书 | 家长页用 Let's Encrypt **域名证书** `tvparent.vibedemo.cn`，**2027-02-17 06:58 GMT 到期**，`cert-hook.sh` 自动搬运；9443 用自签 CA，手机必弹警告，那是给电视钉的。旧 IP 证书已于 2026-11-19 `certbot delete` |
 | 电视 | TCL `Aerial TV`，APK `versionCode=91`，已绑账号，做题→签票→兑换 30 分钟在公网跑通 |
-| 验收 | 本地 SQLite **256/256**；MySQL 空库跑法见 §4 |
-| 卡在哪 | 无阻断项。域名 + 443 已于 2026-11-19 切换完成（§6 第 4 条），剩余待办是备份 cron 未验证、认证屏缺返回（§6） |
+| 验收 | 本地 SQLite **256/256**、`pytest` **277 passed / 1 skipped**；MySQL 空库跑法见 §4 |
+| 卡在哪 | 无阻断项。R2（薄弱项状态机）+ R3（生成管道）已于 2026-11-27 发布（§6.2）；剩余是 R4 监控 timer、R5 TV 发版、R6 数据运营 |
 
 ---
 
@@ -135,7 +135,7 @@ ssh -i ~/.ssh/misty_deploy root@47.95.198.148 'sh /opt/wrong-quiz/server/tools/a
 | **运维收尾**（§6 第 1、2 条） | ✅ 随时 | 无 | 续期后 `tls/h5.pem` 自动更新且服务重启；备份连续 2 天有新文件 |
 | **M2 剩余**（PWA 添加到主屏幕、域名） | ✅ | 无 | 手机从桌面图标打开无地址栏；`quiz.qust.me:8443` 直连不弹证书 |
 | **M3 题库（一期 ~1000 题）** | ⛔ 缺素材 | **语文、英语课本目录页照片**、教材版本、考哪几科 | 26 批入库，抽检不合格率 ≤5% |
-| **M4 增量生题** | ⛔ 依赖 M3 | — | 连续 7 天夜里自动补货，白天无库存告警 |
+| **M4 增量生题** | 🟡 管道已上线（2026-11-27） | 真实作答触发一次消除 | 连续 7 天夜里自动补货，白天无库存告警 |
 | **M5 拍照 OCR 录错题** | ⛔ 依赖 M2+M3 | 百炼 `qwen-vl-ocr` Key | 拍卷子→逐题确认→下一组出现该知识点 |
 
 题库现状（**2026-11-21 01:15 迁移后直接查生产库**）：**1917 题 / 67 个诊断节点 / 28 个单元**
@@ -293,6 +293,38 @@ SELECT t.code, q.ability_tag, SUM(q.difficulty=1), SUM(q.difficulty=2), SUM(q.di
  GROUP BY t.code, q.ability_tag
 HAVING SUM(q.difficulty=1)<>3 OR SUM(q.difficulty=2)<>3 OR SUM(q.difficulty=3)<>3;
 ```
+
+---
+
+### 6.2 ✅ 已完成（2026-11-27 22:25–22:31）：R2 + R3 两次发布
+
+**R2（22:25–22:27）：薄弱项状态机。** 停服 → `backup.sh`（`quiz-20261127-222548.sql.gz`）+ 代码
+快照 `code-r2-20261127-2225/` → rsync `server/app` `server/db` → `migrate-2026-11-21-weakness-state.sql`
+→ 起服。**`weakness` 13 → 24 列**，`DEFAULT_WINDOW=15`、立案 <0.6 / 结案 ≥0.8 已在生产代码里；
+8 个关键文件 md5 逐一对齐；`healthcheck.sh` 返回 0，`/readyz` db+llm 均 ok，443/9443 都 200，
+`/v1/auth/me` 401；`question` 仍 1917，`weakness` 仍 0 行（无回填，本来就空）。
+
+**R3（22:27–22:31）：生成管道。** 再备份一次（`quiz-20261127-222748.sql.gz`）→ 建
+`/opt/wrong-quiz/{scripts,config}` 并 rsync（生产目录原先没有这两个）→
+`migrate-2026-11-22-generation.sql` → **28 → 31 表**（`generation_task` 18 列 / `generated_question`
+20 列 / `generation_attempt` 6 列，三表均 0 行）→ 装 `wrong-quiz-worker.service` 并 `enable --now`。
+
+Worker 首启踩了两个坑，都已写进 `docs/generation-pipeline.md` §12.5：`ExecStart` 必须用
+`/opt/wrong-quiz/.venv/bin/python`（系统 python 没有 pymysql），且必须包在 `tvault-run.sh` 里
+（否则没有 `DEEPSEEK_API_KEY`，exit 78）。当前 `active`、`enabled`、常驻 78.7 MB（上限 256 MB），
+空队列 12 秒只有 1 行日志，`systemctl stop` 走 SIGTERM 优雅退出（"Deactivated successfully"，无 SIGKILL）。
+
+**未验证的一条**：真实任务落行还没发生——生产此刻没有待补题的作答。孩子下一次点「消除」且节点题池
+不足时，第一条 `generation_task` 才会出现。检查方式：
+
+```sql
+SELECT task_id, diagnostic_node_id, need_count, status, created_at
+  FROM generation_task ORDER BY created_at DESC LIMIT 5;
+SELECT COUNT(*) FROM generated_question;   -- 校验通过的题才会进来
+```
+
+回滚点：`/var/backups/wrong-quiz/quiz-20261127-222548.sql.gz`（R2 前）、`quiz-20261127-222748.sql.gz`
+（R3 前）、`code-r2-20261127-2225/pre-r2-code.tar.gz`（R2 前代码）。
 
 ---
 

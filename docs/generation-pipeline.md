@@ -418,36 +418,31 @@ V4.1 在部分通道默认开启思考。不传 `thinking` 字段不等于关闭
   `tvault-run.sh` 注入。在 unit 里写 `Environment=DEEPSEEK_API_KEY=...` 等于把密钥写进
   `/etc/systemd/system/`，一 `systemctl cat` 就泄露。
 
-```ini
-# /etc/systemd/system/wrong-quiz-worker.service
-[Unit]
-Description=Quiz question generation worker
-After=network-online.target mysql.service
-Wants=network-online.target
+真件是 `deploy/systemd/wrong-quiz-worker.service`，部署时 `scp` 到
+`/etc/systemd/system/`。**三处与"照抄主服务"不同的地方，少一处就起不来**：
 
+```ini
 [Service]
-Type=simple
 User=wrongquiz
 Group=tvault
 WorkingDirectory=/opt/wrong-quiz
 EnvironmentFile=-/opt/wrong-quiz/deploy.env
-ExecStart=/usr/bin/python3 -m scripts.generation.worker
-Restart=on-failure
-RestartSec=5
-TimeoutStopSec=30
-KillSignal=SIGTERM
-Nice=10
-MemoryMax=256M
-CPUQuota=50%
-NoNewPrivileges=true
-ProtectSystem=strict
-ProtectHome=true
-PrivateTmp=true
-ReadWritePaths=/opt/wrong-quiz
-
-[Install]
-WantedBy=multi-user.target
+Environment=TVAULT_DIR=/var/lib/tvault/wrong-quiz
+LoadCredential=pass.env:/etc/tvault/wrong-quiz-pass.env
+ExecStart=/usr/local/bin/tvault-run.sh wrong-quiz /opt/wrong-quiz/.venv/bin/python -m scripts.generation.worker
+ReadWritePaths=/opt/wrong-quiz /var/lib/tvault/wrong-quiz
 ```
+
+| 少了它 | 症状 |
+|---|---|
+| 用 `/usr/bin/python3` 而不是 `.venv/bin/python` | `FATAL: 数据库连接失败（ModuleNotFoundError）`——系统 python 没有 pymysql |
+| 不走 `tvault-run.sh` + `LoadCredential` | `SystemExit(78)`，stderr 只有一句「DEEPSEEK_API_KEY 未注入」 |
+| `ReadWritePaths` 漏 `/var/lib/tvault/wrong-quiz` | `vault not found ...: read-only file system`（TinyVault 每次启动要 chmod 加固该目录） |
+
+2026-11-27 第一次部署时前两条都踩了：先报 ModuleNotFoundError，改了解释器仍报，实因是
+`ExecStart` 已经换了但 `daemon-reload` 前的旧单元还在跑；`systemctl restart` 一次后正常。
+排查顺序：`systemctl show -p ExecStart` 看实际命令行，再 `systemd-run` 在同样沙箱里跑
+`python -c "import pymysql"` 对照，不要靠猜。
 
 **停止语义**：SIGTERM 只置位，让在途请求跑完。若超过 30 秒被 SIGKILL，任务留在 `running`，
 由 `queue.running_stale_seconds=300` 回收、`queue.max_reclaim=1` 限制次数——不会无限重跑。
