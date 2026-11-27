@@ -54,6 +54,10 @@ WIRE_KEYS = frozenset({
     "cooldown_seconds", "flags", "capped", "replayed",
     # one wrong answer, for the group's own review page
     "question_id", "subject", "topic", "chosen", "explanation",
+    # five questions after a group, on the topic it missed. None of these says where a question came
+    # from or which topic it belongs to: `key` is opaque, `status` is one word, `message` is the
+    # server's generic "not ready" line. Admitted on purpose — the drill page cannot work without them.
+    "key", "type", "status", "message",
     # settings and pairing, which predate this feature
     "config", "pair_code", "name", "error", "detail",
     # the television's own bearer secret, read once from `pair/start` and written to its preferences.

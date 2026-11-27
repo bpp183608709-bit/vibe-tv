@@ -30,6 +30,39 @@ data class QuizQuestion(
     val expected: String? get() = if (isChoice) options.firstOrNull { it.correct }?.label else accepted.firstOrNull()
 }
 
+/**
+ * One question of a drill set — the five served for the topic that just cost the child marks.
+ *
+ * Two fields are absent on purpose: there is no `correct` and no `accepted`. The television is not
+ * told the answers up front, so every question in a set is graded by the server after the child
+ * answers. That costs one round trip per question and buys a page that cannot show the answer.
+ *
+ * [key] is opaque. It is not an id, and it must not be parsed: whether a question came from the bank
+ * or from somewhere else is exactly what the child is not supposed to be able to tell.
+ */
+data class DrillQuestion(
+    val key: String,
+    val stem: String,
+    val kind: String,
+    val options: List<String>,
+) {
+    val isChoice: Boolean get() = kind == "choice"
+}
+
+/**
+ * What `/v1/elimination/start` answered.
+ *
+ * [status] is `ready`, `partial` or `preparing`. The last two both mean "not five yet": the page
+ * draws whatever arrived and says nothing about why the rest are missing.
+ */
+data class DrillSet(
+    val status: String,
+    val message: String?,
+    val questions: List<DrillQuestion>,
+) {
+    val complete: Boolean get() = status == "ready"
+}
+
 /** What is left of today's quiz allowance, as the server counts it. */
 data class QuizQuota(
     val successCount: Int = 0,
@@ -125,6 +158,33 @@ object QuizWire {
             accepted = accepted,
         )
     }
+
+    fun drillSet(json: JSONObject): DrillSet {
+        val questions = mutableListOf<DrillQuestion>()
+        json.optJSONArray("questions")?.let { array ->
+            for (i in 0 until array.length()) {
+                val o = array.getJSONObject(i)
+                val options = mutableListOf<String>()
+                o.optJSONArray("options")?.let { list ->
+                    for (j in 0 until list.length()) options += list.getString(j)
+                }
+                questions += DrillQuestion(
+                    key = o.optString("key"),
+                    stem = o.optString("stem"),
+                    kind = o.optString("type"),
+                    options = options,
+                )
+            }
+        }
+        return DrillSet(
+            status = json.optString("status", "preparing"),
+            message = json.optString("message").ifEmpty { null },
+            questions = questions,
+        )
+    }
+
+    /** `/v1/elimination/answer` says one thing: whether that was right. */
+    fun drillCorrect(json: JSONObject): Boolean = json.optBoolean("correct", false)
 
     fun quota(json: JSONObject?): QuizQuota {
         if (json == null) return QuizQuota()

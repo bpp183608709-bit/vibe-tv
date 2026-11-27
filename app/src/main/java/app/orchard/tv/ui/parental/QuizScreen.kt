@@ -74,15 +74,30 @@ fun QuizScreen(run: QuizRun, onExit: () -> Unit, onContinue: () -> Unit) {
     // already counted as an attempt. The activity's own Back callback keeps the lock itself in
     // place; this one is added later, so it wins while the page is up. The review page adds one more
     // on top, which is why it comes after this one in the tree.
-    BackHandler(enabled = true) { onExit() }
+    // A drill set is a page on top of the verdict, not a page about the lock screen: 返回 there is
+    // 返回 to the result, which still holds the minutes and the mistakes. It only leaves the page
+    // when there is no verdict left to go back to.
+    BackHandler(enabled = true) {
+        val stage = run.stage
+        val onTop = stage is QuizRun.Stage.Drilling || stage is QuizRun.Stage.Drilled
+        if (!onTop || !run.backToVerdict()) onExit()
+    }
 
     // One clock for the group's ten minutes and the child's three. It only asks; QuizRun answers.
+    // A drill set has no ten-minute limit — it is five questions after the group, not a group — but
+    // the same three-minute idle applies: a child who walked away still leaves the page.
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
             delay(1_000L)
             now = System.currentTimeMillis()
-            if (run.stage is QuizRun.Stage.Asking && (run.expired(now) || run.idle(now))) {
+            val stage = run.stage
+            val gone = when (stage) {
+                is QuizRun.Stage.Asking -> run.expired(now) || run.idle(now)
+                is QuizRun.Stage.Drilling -> run.idle(now)
+                else -> false
+            }
+            if (gone) {
                 onExit()
                 break
             }
@@ -142,9 +157,21 @@ fun QuizScreen(run: QuizRun, onExit: () -> Unit, onContinue: () -> Unit) {
                         onContinue = onContinue,
                         onExit = onExit,
                         onReview = { reviewAt = 0 },
+                        // The topic comes from the group just finished, never from storage: five more
+                        // questions on the one thing that cost marks, offered only when there was a
+                        // mistake to learn from.
+                        canDrill = run.drillTopicId() != null,
+                        onDrill = { run.startDrill() },
                     )
                 }
             }
+
+            is QuizRun.Stage.Drilling -> Drilling(run = run, stage = stage)
+
+            is QuizRun.Stage.Drilled -> Drilled(
+                stage = stage,
+                onBack = { if (!run.backToVerdict()) onExit() },
+            )
         }
     }
 }
@@ -561,9 +588,189 @@ private fun Footnote(text: String, tint: Color, onClick: () -> Unit) {
     }
 }
 
+/**
+ * The drill set: five questions, one at a time, in the same frame as a group.
+ *
+ * Two things are missing on purpose — the group clock and 没学过. A drill is not an attempt at
+ * anything, so it has no ten-minute limit, and there is no parent-facing marker to set. The other
+ * difference is invisible until it happens: the answer is graded by the server, so a pressed row
+ * waits a moment before it colours.
+ */
+@Composable
+private fun Drilling(run: QuizRun, stage: QuizRun.Stage.Drilling) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 96.dp, vertical = 20.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            // No 做题换时长 chip here: a drill earns nothing, and the badge would say it does.
+            BasicText(
+                stringResource(R.string.parental_quiz_progress, stage.number, stage.total),
+                style = Type.Caption.copy(color = Palette.Label.copy(alpha = 0.44f), fontFeatureSettings = "tnum"),
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        QuestionBar(total = stage.total, at = stage.number)
+        Column(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.Center) {
+            Reveal(0) {
+                BasicText(
+                    stage.question.stem,
+                    style = Type.Title.copy(fontSize = 24.sp, textAlign = TextAlign.Start),
+                    maxLines = 3,
+                )
+            }
+            Spacer(Modifier.height(18.dp))
+            if (stage.question.isChoice) DrillChoices(run = run, stage = stage) else DrillFill(run = run, stage = stage)
+        }
+        // The only hint is the remote's own 返回, and it goes back to the result rather than the lock.
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun DrillChoices(run: QuizRun, stage: QuizRun.Stage.Drilling) {
+    val first = remember(stage.index) { FocusRequester() }
+    LaunchedEffect(stage.index) {
+        withFrameNanos { }
+        runCatching { first.requestFocus() }
+    }
+    val options = stage.question.options
+    val dense = options.size > 4
+    Column(Modifier.width(620.dp), verticalArrangement = Arrangement.spacedBy(if (dense) 8.dp else 9.dp)) {
+        options.forEachIndexed { i, text ->
+            val label = ('A' + i).toString()
+            Reveal(i.coerceAtMost(3)) {
+                OptionRow(
+                    // No option is flagged correct: this page was never told, and the mark after the
+                    // answer comes from the server rather than from a local prediction.
+                    option = QuizOption(label = label, text = text, correct = false),
+                    state = when {
+                        stage.right == null -> OptionState.Idle
+                        label == stage.picked && stage.right == true -> OptionState.ChosenRight
+                        label == stage.picked -> OptionState.ChosenWrong
+                        else -> OptionState.Faded
+                    },
+                    enabled = stage.right == null && !stage.sending,
+                    focusRequester = if (i == 0) first else null,
+                    height = if (dense) 42.dp else 46.dp,
+                    onClick = { run.answerDrill(label) },
+                )
+            }
+        }
+    }
+    DrillFeedback(stage)
+}
+
+@Composable
+private fun DrillFill(run: QuizRun, stage: QuizRun.Stage.Drilling) {
+    var typed by remember(stage.index) { mutableStateOf("") }
+    val first = remember(stage.index) { FocusRequester() }
+    LaunchedEffect(stage.index) {
+        withFrameNanos { }
+        runCatching { first.requestFocus() }
+    }
+    Row(verticalAlignment = Alignment.Top) {
+        Column(Modifier.width(430.dp)) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(54.dp)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(Ink.Plate)
+                    .border(
+                        1.dp,
+                        if (typed.isEmpty()) Ink.EdgeLit else Palette.Green.copy(alpha = 0.45f),
+                        RoundedCornerShape(13.dp),
+                    )
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BasicText(
+                    typed.ifEmpty { stringResource(R.string.parental_quiz_fill_hint) },
+                    style = Type.Title.copy(
+                        fontSize = 24.sp,
+                        color = if (typed.isEmpty()) Palette.TertiaryLabel else Palette.Label,
+                        fontFeatureSettings = "tnum",
+                    ),
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Keypad(
+                enabled = stage.right == null && !stage.sending,
+                first = first,
+                onKey = { typed += it; run.touch() },
+                onBackspace = { typed = typed.dropLast(1); run.touch() },
+                onDone = { run.answerDrill(typed) },
+            )
+        }
+        Spacer(Modifier.width(26.dp))
+        Column { DrillFeedback(stage) }
+    }
+}
+
+@Composable
+private fun DrillFeedback(stage: QuizRun.Stage.Drilling) {
+    val right = stage.right ?: return
+    Spacer(Modifier.height(14.dp))
+    val colour = if (right) Palette.Green else Palette.Red
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .background(colour.copy(alpha = 0.13f))
+                .border(1.dp, colour.copy(alpha = 0.24f), RoundedCornerShape(999.dp))
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            GlyphIcon(if (right) Glyph.Check else Glyph.Info, colour, 14.dp)
+            BasicText(
+                stringResource(if (right) R.string.parental_quiz_drill_right else R.string.parental_quiz_drill_wrong),
+                style = Type.Caption.copy(color = colour, fontWeight = FontWeight.W600),
+            )
+        }
+    }
+}
+
+/** The set is done. No award line, because nothing here earns minutes. */
+@Composable
+private fun Drilled(stage: QuizRun.Stage.Drilled, onBack: () -> Unit) {
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        runCatching { first.requestFocus() }
+    }
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.align(Alignment.Center).width(560.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            GlyphIcon(Glyph.Check, Palette.Green, 34.dp)
+            Spacer(Modifier.height(14.dp))
+            BasicText(
+                stringResource(R.string.parental_quiz_drill_done),
+                style = Type.LargeTitle.copy(fontSize = 28.sp, textAlign = TextAlign.Center),
+            )
+            Spacer(Modifier.height(6.dp))
+            BasicText(
+                stringResource(R.string.parental_quiz_drill_score, stage.right, stage.total),
+                style = Type.Body.copy(color = Palette.SecondaryLabel, fontFeatureSettings = "tnum"),
+            )
+            Spacer(Modifier.height(24.dp))
+            QuizButton(
+                label = R.string.parental_quiz_back,
+                focusRequester = first,
+                primary = true,
+                onClick = onBack,
+            )
+        }
+    }
+}
+
 /** The verdict: the score, the one button worth pressing next, and the mistakes if there are any. */
 @Composable
-private fun Verdict(stage: QuizRun.Stage.Done, onContinue: () -> Unit, onExit: () -> Unit, onReview: () -> Unit) {
+private fun Verdict(
+    stage: QuizRun.Stage.Done,
+    onContinue: () -> Unit,
+    onExit: () -> Unit,
+    onReview: () -> Unit,
+    canDrill: Boolean,
+    onDrill: () -> Unit,
+) {
     val verdict = stage.verdict
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) {
@@ -622,11 +829,15 @@ private fun Verdict(stage: QuizRun.Stage.Done, onContinue: () -> Unit, onExit: (
             Spacer(Modifier.height(24.dp))
             val continueWatching = stage.awardMinutes > 0
             Reveal(3) {
+                // Three buttons share 560dp, so each gives up 32dp rather than the row wrapping.
+                val narrow = canDrill && verdict.review.isNotEmpty()
+                val width = if (narrow) 166.dp else 200.dp
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     QuizButton(
                         label = if (continueWatching) R.string.parental_quiz_continue else R.string.parental_quiz_back,
                         focusRequester = first,
                         primary = continueWatching,
+                        width = width,
                         onClick = if (continueWatching) onContinue else onExit,
                     )
                     // 错题本, the child's version: this group only, and only when something was wrong.
@@ -636,7 +847,18 @@ private fun Verdict(stage: QuizRun.Stage.Done, onContinue: () -> Unit, onExit: (
                             label = R.string.parental_quiz_review,
                             labelArg = verdict.review.size,
                             primary = false,
+                            width = width,
                             onClick = onReview,
+                        )
+                    }
+                    // Five more questions on the topic that just cost marks. Silent about why: no
+                    // topic name, no count of weak spots, no promise that it will help.
+                    if (canDrill) {
+                        QuizButton(
+                            label = R.string.parental_quiz_drill,
+                            primary = false,
+                            width = width,
+                            onClick = onDrill,
                         )
                     }
                 }
@@ -831,12 +1053,13 @@ private fun QuizButton(
     focusRequester: FocusRequester? = null,
     primary: Boolean,
     enabled: Boolean = true,
+    width: Dp = 200.dp,
     onClick: () -> Unit,
 ) {
     Pressable(onClick = onClick, enabled = enabled, focusRequester = focusRequester, focusedScale = 1.03f) { press ->
         Box(
             Modifier
-                .width(200.dp)
+                .width(width)
                 .height(46.dp)
                 .clip(RoundedCornerShape(13.dp))
                 .background(

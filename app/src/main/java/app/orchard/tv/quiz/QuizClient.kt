@@ -129,6 +129,46 @@ object QuizClient {
         )
     }
 
+    /**
+     * The five questions for [topicId], or as many as are ready.
+     *
+     * The response carries no hint of where a question came from — the server strips that by
+     * construction (`scripts/generation/session.py`) — and nothing here may put one back.
+     */
+    fun drillSet(context: Context, topicId: Int): DrillSet {
+        val device = QuizVault.deviceId(context) ?: throw Failed(Error.Unpaired)
+        val body = JSONObject().apply {
+            put("device_id", device)
+            put("topic_id", topicId)
+        }
+        return QuizWire.drillSet(
+            call(
+                QuizConfig.baseUrl, "/v1/elimination/start", body,
+                QuizConfig.caPem(context), secret(context),
+            ),
+        )
+    }
+
+    /**
+     * Grades one drill question. There is no local prediction here, unlike [QuizWire.predictsCorrect]:
+     * the page was never told the answer, so the server is the only one that can say.
+     */
+    fun drillAnswer(context: Context, topicId: Int, key: String, chosen: String): Boolean {
+        val device = QuizVault.deviceId(context) ?: throw Failed(Error.Unpaired)
+        val body = JSONObject().apply {
+            put("device_id", device)
+            put("topic_id", topicId)
+            put("key", key)
+            put("chosen", chosen)
+        }
+        return QuizWire.drillCorrect(
+            call(
+                QuizConfig.baseUrl, "/v1/elimination/answer", body,
+                QuizConfig.caPem(context), secret(context),
+            ),
+        )
+    }
+
     /** One answer as it is sent: the label of a choice, the typed text of a fill-in. */
     data class Answer(val questionId: Int, val chosen: String, val flaggedUnknown: Boolean = false)
 

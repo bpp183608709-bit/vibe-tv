@@ -19,7 +19,7 @@
 | 证书 | 家长页用 Let's Encrypt **域名证书** `tvparent.vibedemo.cn`，**2027-02-17 06:58 GMT 到期**，`cert-hook.sh` 自动搬运；9443 用自签 CA，手机必弹警告，那是给电视钉的。旧 IP 证书已于 2026-11-19 `certbot delete` |
 | 电视 | TCL `Aerial TV`，APK `versionCode=91`，已绑账号，做题→签票→兑换 30 分钟在公网跑通 |
 | 验收 | 本地 SQLite **256/256**、`pytest` **277 passed / 1 skipped**；MySQL 空库跑法见 §4 |
-| 卡在哪 | 无阻断项。R2/R3 已于 2026-11-27 发布（§6.2），R4 监控 timer + 复核队列同日上线（§6.3）；剩余 R5 TV 发版、R6 数据运营 |
+| 卡在哪 | 无阻断项。R2/R3 已于 2026-11-27 发布（§6.2），R4 监控 timer + 复核队列同日上线（§6.3），R5 电视端代码已完成待装机（§6.4）；剩余 R6 数据运营 |
 
 ---
 
@@ -347,6 +347,53 @@ SELECT COUNT(*) FROM generated_question;   -- 校验通过的题才会进来
 | 清理 | `generation_task/generated_question/generation_attempt` 全 0 行，`question` 仍 1917 |
 
 **下一次自动扫描**：2026-11-28 00:14（timer 已 `enabled`，`list-timers` 可见）。
+
+### 6.4 🟡 代码完成、待装机（2026-11-28 01:00–02:00）：R5 电视端接上消除接口
+
+服务端 `/v1/elimination/{start,answer}` 早在 R1 就在（`server/app/api.py` 304–335），Kotlin 侧一直是零引用。
+这次把「结果页 → 再练一组 → 五道题 → 回到结果页」接完。
+
+**改了什么**（`app/src/main/java/app/orchard/tv/`）：
+
+| 文件 | 改动 |
+|---|---|
+| `quiz/QuizWire.kt` | 新增 `DrillQuestion` / `DrillSet`（**没有 `correct` / `accepted` 字段**）与 `drillSet()` / `drillCorrect()`；`key` 当不透明串，不解析 |
+| `quiz/QuizClient.kt` | `drillSet(context, topicId)`、`drillAnswer(context, topicId, key, chosen)` |
+| `quiz/QuizRun.kt` | `Stage.Drilling` / `Stage.Drilled`；`drillTopicId()` 取本组错得最多的节点；`startDrill()` / `answerDrill()` / `backToVerdict()` |
+| `ui/parental/QuizScreen.kt` | 抽查页（选择 / 填空两套）、结果页第三颗按钮「再练一组」、返回键在抽查页回结果页 |
+| `res/values*/strings.xml` | 五语 5 条：`parental_quiz_drill` / `_done` / `_score` / `_right` / `_wrong` |
+| `server/tools/check_tv_silence.py` | 白名单加 `type`（会话题面只给 `key/stem/type/options`） |
+
+**三个刻意的取舍**：
+
+1. **答案在服务端，不在电视**。会话接口不返回 `correct`，所以按下去要等一次往返才变色。这一趟换来的是一张
+   「改不了答案、也看不出题从哪来」的页面（S1）。
+2. **抽查不换时长、不计次数**。不设十分钟上限，只保留三分钟无操作退出；不出现「做题换时长」标签。
+   因此结束页**不是**终点——返回结果页，已经挣到的分钟和错题本都还在（`backToVerdict()`）。
+3. **一次答错不重发**。`/elimination/answer` 每题追加一行 `generation_attempt`，不是幂等接口，
+   所以网络断了就结束这一组，不冒写两笔账的风险。
+
+**验证**：
+
+| 项 | 结果 |
+|---|---|
+| 单测 | `:app:testStandardDebugUnitTest` **225 passed, 0 failed**（新增 3 条 wire 用例：无来源字段、错题+冷却、`{"correct":true}`） |
+| 零表达 | `python3 -m server.tools.check_tv_silence` → `ok (57 wire keys, 9 banned words)` |
+| 服务端回归 | `pytest knowledge-eval/tests` **277 passed, 1 skipped** |
+| 出包 | `assembleStandardRelease` / `assembleGuardRelease` 均成功，含 lintVital；`versionCode 92 / versionName 1.73`（guard 为 `1.73-guard`），各 3.0 MB |
+| 线上路由 | 对生产 9443 发 `POST /v1/elimination/start`、`/answer` → 均 `401 bad-device`（路由在，鉴权在前） |
+| **真机** | ❌ **没验**。`ping 192.168.31.19` 100% 丢包，电视不在线，没装机 |
+
+**装机命令**（电视开机并 `adb` 在线后）：
+
+```bash
+adb connect 192.168.31.19:5555
+adb install -r app/build/outputs/apk/standard/release/app-standard-release.apk
+```
+
+装机后要看的四件事：结果页有错题时出现三颗按钮（宽度 166dp 不换行）；抽查页按选项后**先不变色**、
+约一次往返后变绿/变红；抽查页按遥控器返回**回到结果页**且「继续观看」还在；「再练一组」在
+`generation_task` 不足时会拿到少于五道（页面不解释原因）。
 
 ---
 

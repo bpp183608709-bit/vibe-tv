@@ -342,6 +342,11 @@
     <string name="parental_quiz_review_why">Түсіндірме: %1$s</string>
     <string name="parental_quiz_review_prev">Алдыңғы</string>
     <string name="parental_quiz_review_next">Келесі</string>
+    <string name="parental_quiz_drill">Тағы бір рет</string>
+    <string name="parental_quiz_drill_done">Жинақ аяқталды</string>
+    <string name="parental_quiz_drill_score">Дұрыс %1$d / %2$d</string>
+    <string name="parental_quiz_drill_right">Дұрыс</string>
+    <string name="parental_quiz_drill_wrong">Дәл емес</string>
     <string name="parental_quiz_retry">Қайталау</string>
     <string name="parental_quiz_error_offline">Серверге қосылу мүмкін емес</string>
     <string name="parental_quiz_error_untrusted">Сервер сертификаты басқа</string>

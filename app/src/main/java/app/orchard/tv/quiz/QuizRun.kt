@@ -61,6 +61,27 @@ class QuizRun(context: Context) {
         ) : Stage
 
         /**
+         * A drill set: the five questions for the topic this group just missed, one at a time.
+         *
+         * [right] is null until the server answers, because the page was not told the answer. That
+         * one round trip is the whole difference between this stage and [Asking], and it is why the
+         * options cannot colour themselves the moment they are pressed.
+         */
+        data class Drilling(
+            val index: Int,
+            val total: Int,
+            val question: DrillQuestion,
+            val picked: String? = null,
+            val right: Boolean? = null,
+            val sending: Boolean = false,
+        ) : Stage {
+            val number: Int get() = index + 1
+        }
+
+        /** The drill set is finished. [right] is how many of [total] were answered correctly. */
+        data class Drilled(val right: Int, val total: Int) : Stage
+
+        /**
          * Nothing to draw but an explanation. `retry` decides whether 重试 is offered, and `resubmit`
          * whether that retry sends the same answers again (the submission never arrived) or starts a
          * new group — the difference between "the network dropped" and "the server said no".
@@ -91,6 +112,14 @@ class QuizRun(context: Context) {
 
     private var group: QuizGroup? = null
     private val answers = mutableListOf<QuizClient.Answer>()
+
+    /** The drill set on the way, or already on screen. Empty until [startDrill] answers. */
+    private var drillQuestions: List<DrillQuestion> = emptyList()
+    private var drillTopic = 0
+    private var drillRight = 0
+
+    /** The verdict page a drill set came from, so [backToVerdict] can put it back unchanged. */
+    private var verdictStage: Stage.Done? = null
 
     /** Wall-clock start and last key press, for the ten-minute group and the three-minute idle. */
     var startedAt: Long = 0L
@@ -230,15 +259,20 @@ class QuizRun(context: Context) {
                     // The minutes are added here, not on the screen: one path from a signed ticket to
                     // the counter, and it is the path [QuizVault] guards with the spent list.
                     val ticket = verdict.ticket
-                    if (verdict.passed && ticket != null) {
+                    val done = if (verdict.passed && ticket != null) {
                         when (val redeemed = QuizVault.redeem(app, ticket)) {
-                            is QuizVault.Redeem.Added -> stage = Stage.Done(verdict, redeemed.minutes)
-                            is QuizVault.Redeem.Refused -> stage = Stage.Done(verdict, 0, redeemed.reason)
-                            QuizVault.Redeem.Unverifiable -> stage = Stage.Done(verdict, 0, QuizTicket.Refusal.BAD_SIGNATURE)
+                            is QuizVault.Redeem.Added -> Stage.Done(verdict, redeemed.minutes)
+                            is QuizVault.Redeem.Refused -> Stage.Done(verdict, 0, redeemed.reason)
+                            QuizVault.Redeem.Unverifiable ->
+                                Stage.Done(verdict, 0, QuizTicket.Refusal.BAD_SIGNATURE)
                         }
                     } else {
-                        stage = Stage.Done(verdict, 0)
+                        Stage.Done(verdict, 0)
                     }
+                    // Kept so a drill set can hand the page back: the minutes are already in the
+                    // counter, and 继续观看 is what spends them.
+                    verdictStage = done
+                    stage = done
                 }.onFailure { error ->
                     val mapped = (error as? QuizClient.Failed)?.error ?: QuizClient.Error.Offline
                     // The attempt is already counted on the server, so a retry here re-submits the
@@ -247,6 +281,113 @@ class QuizRun(context: Context) {
                 }
             }
         }
+    }
+
+    /**
+     * The topic worth another five questions, or null when this group had nothing wrong.
+     *
+     * Decided from what the child just did, not from anything stored: the television has no
+     * vocabulary for "which topic is weak", and the topic that just cost him marks is the one he can
+     * still remember. The most-missed topic wins; a tie goes to whichever was missed first.
+     */
+    fun drillTopicId(): Int? {
+        val loaded = group ?: return null
+        val misses = mutableMapOf<Int, Int>()
+        for (answer in answers) {
+            val question = loaded.questions.firstOrNull { it.id == answer.questionId } ?: continue
+            if (question.topicId <= 0) continue
+            if (!QuizWire.predictsCorrect(question, answer.chosen)) {
+                misses[question.topicId] = (misses[question.topicId] ?: 0) + 1
+            }
+        }
+        return misses.maxByOrNull { it.value }?.key
+    }
+
+    /**
+     * Fetches the drill set for [drillTopicId]. Nothing is awarded for it: these five questions are
+     * not a group, they do not touch the day's counters, and [stage] never goes through [submit].
+     */
+    fun startDrill() {
+        val topicId = drillTopicId()
+        val device = QuizVault.deviceId(app)
+        if (topicId == null || device == null) {
+            // Nothing was wrong, so there is nothing to practise. The button that calls this is only
+            // drawn when the topic exists; this is the guard for a race with a rotation.
+            stage = Stage.Drilled(0, 0)
+            return
+        }
+        drillTopic = topicId
+        drillRight = 0
+        drillQuestions = emptyList()
+        stage = Stage.Loading
+        worker.execute {
+            val result = runCatching { QuizClient.drillSet(app, topicId) }
+            main.post {
+                result.onSuccess { set ->
+                    drillQuestions = set.questions
+                    if (set.questions.isEmpty()) {
+                        // "preparing" and a half-full set land in the same place: there is nothing to
+                        // draw, and the reason is not something the child should be told.
+                        stage = Stage.Failed(QuizClient.Error.NoQuestions, retry = false)
+                    } else {
+                        stage = Stage.Drilling(0, set.questions.size, set.questions.first())
+                    }
+                    DiagLog.i("quiz: drill ${set.status}, ${set.questions.size} questions")
+                }.onFailure { error ->
+                    val mapped = (error as? QuizClient.Failed)?.error ?: QuizClient.Error.Offline
+                    stage = Stage.Failed(mapped, retry = true)
+                }
+            }
+        }
+    }
+
+    /**
+     * One drill answer. It cannot be re-sent after a failure the way [retrySubmit] re-sends a group:
+     * the server's answer endpoint is not idempotent (it appends an attempt row), so a network error
+     * ends the set rather than risking a second row that would distort the question's own statistics.
+     */
+    fun answerDrill(chosen: String) {
+        val current = stage as? Stage.Drilling ?: return
+        if (current.sending || current.right != null) return
+        val answer = chosen.trim()
+        if (answer.isEmpty()) return
+        touch()
+        stage = current.copy(picked = answer, sending = true)
+        val topicId = drillTopic
+        val key = current.question.key
+        worker.execute {
+            val result = runCatching { QuizClient.drillAnswer(app, topicId, key, answer) }
+            main.post {
+                result.onSuccess { right ->
+                    if (right) drillRight += 1
+                    stage = current.copy(picked = answer, sending = false, right = right)
+                    main.postDelayed({
+                        val shown = stage as? Stage.Drilling ?: return@postDelayed
+                        val next = shown.index + 1
+                        if (next < drillQuestions.size) {
+                            stage = Stage.Drilling(next, drillQuestions.size, drillQuestions[next])
+                        } else {
+                            stage = Stage.Drilled(drillRight, drillQuestions.size)
+                        }
+                    }, FEEDBACK_MS)
+                }.onFailure { error ->
+                    val mapped = (error as? QuizClient.Failed)?.error ?: QuizClient.Error.Offline
+                    stage = Stage.Failed(mapped, retry = false)
+                }
+            }
+        }
+    }
+
+    /**
+     * Back to the page the drill set started from.
+     *
+     * The verdict is handed back rather than rebuilt, because a drill earns nothing: the minutes
+     * were already redeemed before the child pressed 抽查, and 继续观看 still has to be there.
+     */
+    fun backToVerdict(): Boolean {
+        val done = verdictStage ?: return false
+        stage = done
+        return true
     }
 
     /**

@@ -353,6 +353,11 @@
     <string name="parental_quiz_review_why">解析：%1$s</string>
     <string name="parental_quiz_review_prev">上一题</string>
     <string name="parental_quiz_review_next">下一题</string>
+    <string name="parental_quiz_drill">再练一组</string>
+    <string name="parental_quiz_drill_done">这组练完了</string>
+    <string name="parental_quiz_drill_score">答对 %1$d / %2$d</string>
+    <string name="parental_quiz_drill_right">答对了</string>
+    <string name="parental_quiz_drill_wrong">这题没答对</string>
     <string name="parental_quiz_retry">重试</string>
     <string name="parental_quiz_error_offline">连不上服务器</string>
     <string name="parental_quiz_error_untrusted">服务器的证书不对</string>

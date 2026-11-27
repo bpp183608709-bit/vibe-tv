@@ -359,6 +359,14 @@
     <string name="parental_quiz_review_why">Why: %1$s</string>
     <string name="parental_quiz_review_prev">Previous</string>
     <string name="parental_quiz_review_next">Next</string>
+    <!-- Five more questions on the topic this group missed. Deliberately plain: it does not say
+         which topic, why it came back, or that it counts towards anything, because none of that is
+         something the television is allowed to say. -->
+    <string name="parental_quiz_drill">Practise Again</string>
+    <string name="parental_quiz_drill_done">Set Complete</string>
+    <string name="parental_quiz_drill_score">%1$d of %2$d right</string>
+    <string name="parental_quiz_drill_right">Correct</string>
+    <string name="parental_quiz_drill_wrong">Not quite</string>
     <string name="parental_quiz_retry">Try Again</string>
     <string name="parental_quiz_error_offline">Cannot reach the server</string>
     <string name="parental_quiz_error_untrusted">The server certificate is not the expected one</string>

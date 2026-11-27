@@ -146,4 +146,57 @@ class QuizWireTest {
         assertTrue(verdict.review.isEmpty())
         assertEquals(0, verdict.cooldownSeconds)
     }
+
+    @Test
+    fun aDrillSetCarriesQuestionsAndNeverWhereTheyCameFrom() {
+        val set = QuizWire.drillSet(
+            JSONObject().apply {
+                put("status", "ready")
+                put("questions", JSONArray().apply {
+                    put(JSONObject().apply {
+                        put("key", "gen-01J8ZK")
+                        put("stem", "3/4 的 1/2 是多少？")
+                        put("type", "choice")
+                        put("options", JSONArray().apply { put("3/8"); put("3/4"); put("1/2") })
+                    })
+                    put(JSONObject().apply {
+                        put("key", "math-6up-d01-07")
+                        put("stem", "5 ÷ 1/5 = ?")
+                        put("type", "fill")
+                    })
+                })
+            },
+        )
+        assertTrue(set.complete)
+        assertEquals(2, set.questions.size)
+        assertEquals("gen-01J8ZK", set.questions[0].key)
+        assertTrue(set.questions[0].isChoice)
+        assertEquals(listOf("3/8", "3/4", "1/2"), set.questions[0].options)
+        assertFalse(set.questions[1].isChoice)
+        assertTrue(set.questions[1].options.isEmpty())
+        // The two keys look different and the page must not care: no source field is even parsed.
+        assertEquals(null, set.message)
+    }
+
+    @Test
+    fun aHalfPreparedSetIsNotCompleteAndSaysNothingUseful() {
+        val set = QuizWire.drillSet(
+            JSONObject().apply {
+                put("status", "preparing")
+                put("message", "该知识点练习准备中，请稍后再试")
+                put("questions", JSONArray())
+            },
+        )
+        assertFalse(set.complete)
+        assertTrue(set.questions.isEmpty())
+        assertEquals("该知识点练习准备中，请稍后再试", set.message)
+    }
+
+    @Test
+    fun aDrillAnswerIsOneBoolean() {
+        assertTrue(QuizWire.drillCorrect(JSONObject().apply { put("correct", true) }))
+        assertFalse(QuizWire.drillCorrect(JSONObject().apply { put("correct", false) }))
+        // A server that says nothing is a wrong answer, not a crash: the screen still has to move on.
+        assertFalse(QuizWire.drillCorrect(JSONObject()))
+    }
 }
