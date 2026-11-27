@@ -1,0 +1,37 @@
+# 事后质量监控：每 6 小时扫一次 generated_question，把用够次数且正确率跑出区间的题挂起，
+# 进人工复核队列（决策 C 的唯一补偿手段）。
+#
+# 与 Worker 的三点不同，都是有意的：
+#   * 不需要 DEEPSEEK_API_KEY（只读库、只改 status），所以不走 tvault，也不装 LoadCredential；
+#   * Type=oneshot：跑完就退，常驻由 timer 驱动，崩了下次照跑，不存在"卡在 running"；
+#   * 不写任何文件，ReadWritePaths 都不用给（ProtectSystem=strict 下只读 /opt 足够）。
+
+[Unit]
+Description=错题系统 · 生成题质量监控（单次扫描）
+After=network-online.target mysql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=wrongquiz
+Group=tvault
+WorkingDirectory=/opt/wrong-quiz
+EnvironmentFile=-/opt/wrong-quiz/deploy.env
+
+ExecStart=/opt/wrong-quiz/.venv/bin/python -m scripts.generation.monitor --once
+
+# 扫描是纯 SQL，正常 1 秒内结束；超过 2 分钟说明库被锁住，直接判失败等下一轮。
+TimeoutStartSec=120
+Nice=15
+MemoryMax=256M
+CPUQuota=50%
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX

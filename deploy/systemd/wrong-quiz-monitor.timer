@@ -1,0 +1,15 @@
+# 每 6 小时一次，避开 03:15 的备份窗口（备份会短暂锁表，扫描等锁不划算）。
+# Persistent=true：机器在 00:10 关着，开机后会补跑一次，不会整天漏扫。
+# RandomizedDelaySec：多台机器同时扫会撞库；这台只有一台，但留着不花钱。
+
+[Unit]
+Description=错题系统 · 生成题质量监控定时器（每 6 小时）
+
+[Timer]
+OnCalendar=*-*-* 00,06,12,18:10:00
+Persistent=true
+RandomizedDelaySec=300
+Unit=wrong-quiz-monitor.service
+
+[Install]
+WantedBy=timers.target

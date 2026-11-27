@@ -19,7 +19,7 @@
 | 证书 | 家长页用 Let's Encrypt **域名证书** `tvparent.vibedemo.cn`，**2027-02-17 06:58 GMT 到期**，`cert-hook.sh` 自动搬运；9443 用自签 CA，手机必弹警告，那是给电视钉的。旧 IP 证书已于 2026-11-19 `certbot delete` |
 | 电视 | TCL `Aerial TV`，APK `versionCode=91`，已绑账号，做题→签票→兑换 30 分钟在公网跑通 |
 | 验收 | 本地 SQLite **256/256**、`pytest` **277 passed / 1 skipped**；MySQL 空库跑法见 §4 |
-| 卡在哪 | 无阻断项。R2（薄弱项状态机）+ R3（生成管道）已于 2026-11-27 发布（§6.2）；剩余是 R4 监控 timer、R5 TV 发版、R6 数据运营 |
+| 卡在哪 | 无阻断项。R2/R3 已于 2026-11-27 发布（§6.2），R4 监控 timer + 复核队列同日上线（§6.3）；剩余 R5 TV 发版、R6 数据运营 |
 
 ---
 
@@ -135,7 +135,7 @@ ssh -i ~/.ssh/misty_deploy root@47.95.198.148 'sh /opt/wrong-quiz/server/tools/a
 | **运维收尾**（§6 第 1、2 条） | ✅ 随时 | 无 | 续期后 `tls/h5.pem` 自动更新且服务重启；备份连续 2 天有新文件 |
 | **M2 剩余**（PWA 添加到主屏幕、域名） | ✅ | 无 | 手机从桌面图标打开无地址栏；`quiz.qust.me:8443` 直连不弹证书 |
 | **M3 题库（一期 ~1000 题）** | ⛔ 缺素材 | **语文、英语课本目录页照片**、教材版本、考哪几科 | 26 批入库，抽检不合格率 ≤5% |
-| **M4 增量生题** | 🟡 管道已上线（2026-11-27） | 真实作答触发一次消除 | 连续 7 天夜里自动补货，白天无库存告警 |
+| **M4 增量生题** | 🟡 管道 + 监控已上线（2026-11-27） | 真实作答触发一次消除 | 连续 7 天夜里自动补货，白天无库存告警 |
 | **M5 拍照 OCR 录错题** | ⛔ 依赖 M2+M3 | 百炼 `qwen-vl-ocr` Key | 拍卷子→逐题确认→下一组出现该知识点 |
 
 题库现状（**2026-11-21 01:15 迁移后直接查生产库**）：**1917 题 / 67 个诊断节点 / 28 个单元**
@@ -325,6 +325,28 @@ SELECT COUNT(*) FROM generated_question;   -- 校验通过的题才会进来
 
 回滚点：`/var/backups/wrong-quiz/quiz-20261127-222548.sql.gz`（R2 前）、`quiz-20261127-222748.sql.gz`
 （R3 前）、`code-r2-20261127-2225/pre-r2-code.tar.gz`（R2 前代码）。
+
+---
+
+### 6.3 ✅ 已完成（2026-11-27 23:15–23:18）：R4 监控 timer + 复核队列
+
+**部署件**：`wrong-quiz-monitor.service`（oneshot）+ `wrong-quiz-monitor.timer`
+（`00,06,12,18:10`，`Persistent=true`，随机延迟 ≤5 分钟避开整点与 03:15 备份）+ `/opt/wrong-quiz/bin/review`。
+监控**不走 tvault**（不需要密钥），也**不给 `ReadWritePaths`**（不写文件）。
+
+**端到端验证（生产，探针数据已清理）**：
+
+| 步骤 | 结果 |
+|---|---|
+| 空表扫描 | `scanned at 23:16:23: 0 newly suspended -> []`，exit 0，207 ms |
+| 插一道 `suspended` 探针 | `review --list` 显示 1 道；`--show` 出全文与作答 |
+| `--reject` 后再 `--pass` | 报 `rejected questions are permanent and cannot be restored`，exit 2 |
+| 插 `active` 题 + 10 条错答 | 扫描打印 `question_suspended ... usage=10 rate=0.0000`，队列出现该题 |
+| 再扫一次 | `0 newly suspended`（幂等） |
+| `--pass` 后再扫 | `0 newly suspended`，`usage_count` 重算为 0（只数 `reviewed_at` 之后的作答，§16.3） |
+| 清理 | `generation_task/generated_question/generation_attempt` 全 0 行，`question` 仍 1917 |
+
+**下一次自动扫描**：2026-11-28 00:14（timer 已 `enabled`，`list-timers` 可见）。
 
 ---
 

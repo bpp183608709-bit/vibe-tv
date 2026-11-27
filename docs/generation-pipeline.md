@@ -447,7 +447,25 @@ ReadWritePaths=/opt/wrong-quiz /var/lib/tvault/wrong-quiz
 **停止语义**：SIGTERM 只置位，让在途请求跑完。若超过 30 秒被 SIGKILL，任务留在 `running`，
 由 `queue.running_stale_seconds=300` 回收、`queue.max_reclaim=1` 限制次数——不会无限重跑。
 
-监控用同样形态的 unit + timer，每 6 小时跑一次 `python -m scripts.generation.monitor`。
+监控是**另一对** unit（`deploy/systemd/wrong-quiz-monitor.{service,timer}`），不与 Worker 共用：
+
+- `Type=oneshot` + `OnCalendar=*-*-* 00,06,12,18:10`（避开 03:15 备份），`Persistent=true`；
+- **不走 tvault**：扫描只读库、只改 `status`，不需要 `DEEPSEEK_API_KEY`；
+- **不需要 `ReadWritePaths`**：一行文件都不写，`ProtectSystem=strict` 下只读 `/opt` 就够；
+- 正常 200 ms 结束，`TimeoutStartSec=120`，卡住即判失败等下一轮。
+
+复核队列的入口是 `/opt/wrong-quiz/bin/review`（`deploy/bin/review`），不是裸 `python -m`：
+
+```bash
+/opt/wrong-quiz/bin/review --list
+/opt/wrong-quiz/bin/review --show gen-01J...
+/opt/wrong-quiz/bin/review --pass gen-01J...
+/opt/wrong-quiz/bin/review --reject gen-01J...
+```
+
+**为什么包一层**：`review_cli` 要 `QUIZ_DSN`（`auth_socket`，uid 必须是 `wrongquiz`），而 `deploy.env`
+只有服务账号读得到。root 直接跑会落到 `sqlite::memory:`，于是打印「复核队列为空」——看起来像没有待办，
+实际是连错了库。这个假空队列比报错更危险。
 
 ### 12.6 依赖
 

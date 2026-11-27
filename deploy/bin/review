@@ -1,0 +1,23 @@
+#!/bin/sh
+# 人工复核入口（root 执行，自动切到服务账号）。
+#
+#     /opt/wrong-quiz/bin/review --list
+#     /opt/wrong-quiz/bin/review --show gen-01J...
+#     /opt/wrong-quiz/bin/review --pass gen-01J...
+#     /opt/wrong-quiz/bin/review --reject gen-01J...
+#
+# 为什么要包一层：review_cli 要 QUIZ_DSN（auth_socket 连接，uid 必须是 wrongquiz），
+# 而 deploy.env 只有服务账号读得到。直接 root 跑会落到 sqlite::memory:，报「复核队列为空」——
+# 看起来像没有待办，实际是连错了库。这个脚本把账号与 DSN 一起固定住。
+set -eu
+
+APP_DIR=$(cd "$(dirname "$0")/.." && pwd)
+
+# deploy.env 里的 QUIZ_DSN 没有密码，但仍不该进 root 的环境；只取这一项。
+DSN=$(sed -n 's/^QUIZ_DSN=//p' "$APP_DIR/deploy.env" | head -1)
+[ -n "$DSN" ] || { echo "deploy.env 里没有 QUIZ_DSN" >&2; exit 64; }
+
+# -m 的包路径按 cwd 解析，必须站在应用目录里跑。
+cd "$APP_DIR"
+exec runuser -u wrongquiz -- env QUIZ_DSN="$DSN" \
+    "$APP_DIR/.venv/bin/python" -m scripts.generation.review_cli "$@"
