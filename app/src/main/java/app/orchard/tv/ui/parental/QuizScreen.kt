@@ -752,7 +752,8 @@ private fun Drilled(stage: QuizRun.Stage.Drilled, onBack: () -> Unit) {
             )
             Spacer(Modifier.height(24.dp))
             QuizButton(
-                label = R.string.parental_quiz_back,
+                // Not 回到锁屏: this goes back to the result, where the minutes and the mistakes are.
+                label = R.string.parental_quiz_drill_back,
                 focusRequester = first,
                 primary = true,
                 onClick = onBack,

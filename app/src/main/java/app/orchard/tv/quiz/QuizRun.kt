@@ -308,6 +308,9 @@ class QuizRun(context: Context) {
      * not a group, they do not touch the day's counters, and [stage] never goes through [submit].
      */
     fun startDrill() {
+        // The idle clock starts here, not at the group's last answer: a child who read the result
+        // page for three minutes would otherwise be thrown out of the drill the moment it opened.
+        touch()
         val topicId = drillTopicId()
         val device = QuizVault.deviceId(app)
         if (topicId == null || device == null) {

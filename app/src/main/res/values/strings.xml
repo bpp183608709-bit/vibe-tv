@@ -365,6 +365,7 @@
     <string name="parental_quiz_drill">Practise Again</string>
     <string name="parental_quiz_drill_done">Set Complete</string>
     <string name="parental_quiz_drill_score">%1$d of %2$d right</string>
+    <string name="parental_quiz_drill_back">Back to Result</string>
     <string name="parental_quiz_drill_right">Correct</string>
     <string name="parental_quiz_drill_wrong">Not quite</string>
     <string name="parental_quiz_retry">Try Again</string>

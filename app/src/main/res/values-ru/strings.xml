@@ -345,6 +345,7 @@
     <string name="parental_quiz_drill">Ещё подход</string>
     <string name="parental_quiz_drill_done">Набор пройден</string>
     <string name="parental_quiz_drill_score">Верно %1$d из %2$d</string>
+    <string name="parental_quiz_drill_back">К результату</string>
     <string name="parental_quiz_drill_right">Верно</string>
     <string name="parental_quiz_drill_wrong">Не совсем</string>
     <string name="parental_quiz_retry">Повторить</string>

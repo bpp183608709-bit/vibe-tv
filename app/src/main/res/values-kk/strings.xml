@@ -345,6 +345,7 @@
     <string name="parental_quiz_drill">Тағы бір рет</string>
     <string name="parental_quiz_drill_done">Жинақ аяқталды</string>
     <string name="parental_quiz_drill_score">Дұрыс %1$d / %2$d</string>
+    <string name="parental_quiz_drill_back">Нәтижеге</string>
     <string name="parental_quiz_drill_right">Дұрыс</string>
     <string name="parental_quiz_drill_wrong">Дәл емес</string>
     <string name="parental_quiz_retry">Қайталау</string>
