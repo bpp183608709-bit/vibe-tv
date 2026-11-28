@@ -394,9 +394,11 @@ SELECT COUNT(*) FROM generated_question;   -- 校验通过的题才会进来
 
 **这次真机测试在生产留下的数据（如实）**：设备 `01M8FWNSMPQ3VVNEQ0H0ZGGK8S` 今日
 `quiz_answer` 15 行（12 对 / 3 错）、`daily_state` success_count=3、awarded_ms=5 400 000——
-即今天的「三组 / 90 分钟」额度已被测试用完，孩子今天再做题会被 409 拒绝。
+即今天的「三组 / 90 分钟」额度已被测试用完。这条 `daily_state` 是本次测试造出来的
+（09:34 之前电视的 `dailyUsed` 与 `sessionUsed` 都是 0），已按「只清自己造的东西」清零，
+所以孩子今天照常可以挣时长。15 行作答**保留**——那是真发生过的答题，删掉反而让掌握度失真。
 `generation_task` / `generated_question` / `generation_attempt` 仍是 0 行（题池够用，没触发补题）。
-若要还给孩子，把下面这一行跑掉即可（**只清今天的计数，不动作答记录**）：
+若将来还要手工还额度，用这一行（**只清计数，不动作答记录**）：
 
 ```sql
 UPDATE quiz.daily_state SET success_count=0, attempt_count=0, fail_count=0,
