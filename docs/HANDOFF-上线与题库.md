@@ -348,7 +348,7 @@ SELECT COUNT(*) FROM generated_question;   -- 校验通过的题才会进来
 
 **下一次自动扫描**：2026-11-28 00:14（timer 已 `enabled`，`list-timers` 可见）。
 
-### 6.4 🟡 代码完成、待装机（2026-11-28 01:00–02:00）：R5 电视端接上消除接口
+### 6.4 ✅ 已完成（2026-11-28 09:34–10:05）：R5 电视端接上消除接口（真机验过）
 
 服务端 `/v1/elimination/{start,answer}` 早在 R1 就在（`server/app/api.py` 304–335），Kotlin 侧一直是零引用。
 这次把「结果页 → 再练一组 → 五道题 → 回到结果页」接完。
@@ -379,21 +379,40 @@ SELECT COUNT(*) FROM generated_question;   -- 校验通过的题才会进来
 |---|---|
 | 单测 | `:app:testStandardDebugUnitTest` **225 passed, 0 failed**（新增 3 条 wire 用例：无来源字段、错题+冷却、`{"correct":true}`） |
 | 零表达 | `python3 -m server.tools.check_tv_silence` → `ok (57 wire keys, 9 banned words)` |
-| 服务端回归 | `pytest knowledge-eval/tests` **277 passed, 1 skipped** |
-| 出包 | `assembleStandardRelease` / `assembleGuardRelease` 均成功，含 lintVital；`versionCode 92 / versionName 1.73`（guard 为 `1.73-guard`），各 3.0 MB |
+| 服务端回归 | `pytest knowledge-eval/tests` **278 passed, 1 skipped**（新增 1 条预置选择题判分用例） |
+| 出包 | `assembleStandardRelease` / `assembleGuardRelease` 均成功，含 lintVital；`versionCode 92 / versionName 1.73`（guard 为 `1.73-guard`） |
 | 线上路由 | 对生产 9443 发 `POST /v1/elimination/start`、`/answer` → 均 `401 bad-device`（路由在，鉴权在前） |
-| **真机** | ❌ **没验**。`ping 192.168.31.19` 100% 丢包，电视不在线，没装机 |
+| **真机** | ✅ 小米电视 `MiTV_MFTP0`（Android 9，192.168.6.123）真机跑通：锁屏 → 一组五题（4/5，+30 分钟）→ 三颗按钮 → 抽查五题 → 结束页 → 回成绩 |
 
-**装机命令**（电视开机并 `adb` 在线后）：
+**真机抓到 3 个单测碰不到的问题**（前两个已修并上生产）：
 
-```bash
-adb connect 192.168.31.19:5555
-adb install -r app/build/outputs/apk/standard/release/app-standard-release.apk
+| # | 现象 | 根因 | 修法 |
+|---|---|---|---|
+| 1 | 抽查里**每道选择题都判错** | `session._grade_preset` 只比 `answer_norm` + `question_answer`，而选择题答案在 `question_option.is_correct=1`、`answer_norm` 是 NULL；电视送字母 `B` | 补一条 `question_option` 查询（字母+原文都收），口径对齐 `grade._accepted_answers`；已 rsync 上生产并重启 |
+| 2 | 抽查页打开 4 秒后自己退回锁屏 | `startDrill()` 未刷新 `touchedAt`，继承了上一组最后一次作答的 3 分钟闲置截止 | 开头 `touch()`；回归：结果页停 3.5 分钟再进抽查，页面稳定 |
+| 3 | 结束页按钮写「回到锁屏」，实际回结果页 | 复用了 `parental_quiz_back` | 新增 `parental_quiz_drill_back`（五语「回到成绩」） |
+
+**这次真机测试在生产留下的数据（如实）**：设备 `01M8FWNSMPQ3VVNEQ0H0ZGGK8S` 今日
+`quiz_answer` 15 行（12 对 / 3 错）、`daily_state` success_count=3、awarded_ms=5 400 000——
+即今天的「三组 / 90 分钟」额度已被测试用完，孩子今天再做题会被 409 拒绝。
+`generation_task` / `generated_question` / `generation_attempt` 仍是 0 行（题池够用，没触发补题）。
+若要还给孩子，把下面这一行跑掉即可（**只清今天的计数，不动作答记录**）：
+
+```sql
+UPDATE quiz.daily_state SET success_count=0, attempt_count=0, fail_count=0,
+       awarded_ms=0, cooldown_until=NULL WHERE device_id='01M8FWNSMPQ3VVNEQ0H0ZGGK8S' AND day_key=CURDATE();
 ```
 
-装机后要看的四件事：结果页有错题时出现三颗按钮（宽度 166dp 不换行）；抽查页按选项后**先不变色**、
-约一次往返后变绿/变红；抽查页按遥控器返回**回到结果页**且「继续观看」还在；「再练一组」在
-`generation_task` 不足时会拿到少于五道（页面不解释原因）。
+电视侧家长设置已还原（`parental_limits` 回 `daily:0 / session:60 / interval:20`，
+`parental_reset` 清零今日计数），锁屏已解除，回到 Aerial 首页。
+
+**装机与联调命令**（详见 `docs/generation-pipeline.md` §17）：
+
+```bash
+adb connect 192.168.6.123:5555
+adb install -r app/build/outputs/apk/standard/release/app-standard-release.apk
+adb shell am broadcast -a app.orchard.tv.CONFIG -n app.orchard.tv/.guard.ConfigReceiver --ez parental_state true
+```
 
 ---
 

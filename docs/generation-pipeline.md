@@ -638,3 +638,35 @@ runuser -u wrongquiz -- python -u -m server.tools.acceptance --dsn mysql://.../q
 
 没有这条，6 小时一次的扫描会把刚放行的题重新挂起——演练里就是这样，复核队列永远是同一道题。
 放了之后新证据照样算数（再错 10 次还会挂起），复核不是一次性豁免。
+
+---
+
+## 十七、电视端联调（R5，2026-11-28）
+
+第一次把 `/v1/elimination/*` 接到小米电视（MiTV_MFTP0，Android 9）上真机跑通：锁屏 → 一组五题
+（4/5 通过，+30 分钟）→ 结果页三颗按钮 → 抽查五题 → 结束页 → 回成绩。真机抓到 3 个 mock 和单测
+都碰不到的问题，前两个已修并上线。
+
+| # | 现象 | 根因 | 修法 |
+|---|---|---|---|
+| 1 | 抽查里**每一道选择题都判错** | `session._grade_preset` 只比 `answer_norm` + `question_answer`；而选择题的正确答案在 `question_option.is_correct=1`，`answer_norm` 常年是 NULL（`question.id=127` 就是），电视端送来的是字母 `B` | `_grade_preset` 补一条 `question_option` 查询，字母与原文都收；口径对齐 `grade._accepted_answers` |
+| 2 | 抽查页打开 4 秒后自己退回锁屏 | `startDrill()` 没刷新 `touchedAt`，抽查页继承了上一组最后一次作答的三分钟闲置截止时间；在结果页停留超过 3 分钟必现 | `startDrill()` 开头 `touch()`；回归检查：结果页停 3.5 分钟再进抽查，页面稳定 |
+| 3 | 结束页按钮写「回到锁屏」，按下去却回到结果页 | 复用了结果页的 `parental_quiz_back` | 新增 `parental_quiz_drill_back`（五语「回到成绩」），按钮与行为一致 |
+
+**第 1 条值得记住**：会话这一层是"另写一条判分路径"的典型受害者——生成题在
+`_grade_generated` 里自己对齐了字母与原文，预置题却直接调了旧的比对函数。两处判分口径必须由
+一个地方定义，`grade.py` 已经有一份，`session.py` 该复用它而不是重写。
+
+**真机验证清单**（电视在线、`adb connect <ip>:5555`）：
+
+1. `am broadcast -a app.orchard.tv.CONFIG -n app.orchard.tv/.guard.ConfigReceiver --ez parental_state true`
+   先存一份状态字符串，收尾时用 `--es parental_restore '<原串>'` 还原。
+2. `--ei parental_watch_min 60` 计满一次休息，`--es parental_limits '{"daily":1}'` 让锁屏出「做题，换 30 分钟」
+   （`quizOffered` 要求 `dailyBudgetMs > 0`，`daily:0` 时这一项根本不画）。
+3. 答完一组（故意留一题错）→ 结果页应有「继续观看 / 看看错题（n）/ 再练一组」三颗，各 166dp 不换行。
+4. 抽查页：选项按下后**要等一次往返**才变色（答案只在服务端）；无「做题换时长」标签、无「这题没学过」。
+5. 返回键回结果页；结束页「回到成绩」回结果页，「继续观看」仍在。
+6. 收尾：`--es parental_limits '{"daily":0,"session":60,"interval":20}'` + `--ez parental_reset true`。
+
+`uiautomator dump` 在答题页会偶发 `ERROR: could not get idle state`（倒计时每秒重绘）；先
+`rm -f /sdcard/ui.xml` 再 dump，失败就退回 `screencap` + 看图，不要拿上一次的 xml 当新结果。
