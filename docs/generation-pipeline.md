@@ -663,7 +663,8 @@ runuser -u wrongquiz -- python -u -m server.tools.acceptance --dsn mysql://.../q
    先存一份状态字符串，收尾时用 `--es parental_restore '<原串>'` 还原。
 2. `--ei parental_watch_min 60` 计满一次休息，`--es parental_limits '{"daily":1}'` 让锁屏出「做题，换 30 分钟」
    （`quizOffered` 要求 `dailyBudgetMs > 0`，`daily:0` 时这一项根本不画）。
-3. 答完一组（故意留一题错）→ 结果页应有「继续观看 / 看看错题（n）/ 再练一组」三颗，各 166dp 不换行。
+3. 答完一组：**未通过**时三颗「回到锁屏 / 看看错题（n）/ 再练一组」各 166dp 不换行；
+   **通过**时只有「继续观看」和（有错题时的）「看看错题（n）」——再练一组是给没过的那一组的。
 4. 抽查页：选项按下后**要等一次往返**才变色（答案只在服务端）；无「做题换时长」标签、无「这题没学过」。
 5. 返回键回结果页；结束页「回到成绩」回结果页，「继续观看」仍在。
 6. 收尾：`--es parental_limits '{"daily":0,"session":60,"interval":20}'` + `--ez parental_reset true`。

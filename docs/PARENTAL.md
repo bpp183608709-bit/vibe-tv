@@ -413,7 +413,7 @@
 4. 设置页 + 密码页（改造 `PinPad` 支持 8–12 位） ← `PinPad` **已改造完成**；设置页 **已落 Compose**：`app/src/main/java/app/orchard/tv/ui/parental/ParentalSheet.kt`（密码门 → 设置页 → 改密码三段，8–12 位密码位全部走 `PinPad`）。**入口已接**：`Overlay.Parental` + 顶栏胶囊左侧的 `ParentalDoor`（`ui/home/HomeChrome.kt`），主屏挂载 `ParentalSheet`；`Parental.init/tick` 也已在 `HomeScreen` 里每秒走一次，三级信号与计数器因此真的会动。
 5. `LockActivity` + 两个锁屏页 + 守护配合 ← **已写**（Kotlin 已真编译通过，见本节末「构建与测试现状」）：
    - `app/src/main/java/app/orchard/tv/LockActivity.kt`：独立 `singleInstance` + `excludeFromRecents` 的锁屏 Activity，`setShowWhenLocked`、自己吃掉返回键/菜单键、进来自动结束 `AerialDream` 屏保；它**不计数**，只每秒 `Parental.idle()` 走倒计时截止判定（`WatchTimer.checkDeadline`），额度一解除就 `letGo()` 回主屏。`LockActivity.bringUp()` 是唯一的入口，主屏每秒的 tick、守护的 HOME 键、守护看到别的 App 到前台，都调它（`inFront` 而不是「存在」决定要不要再拉起来，被顶掉也能回来）。
-   - `app/src/main/java/app/orchard/tv/ui/parental/LockScreen.kt`：两个锁屏页照原型——每日页（今日已看 / 上限 + 去做题 / 家长入口）、间隔页（mm:ss 倒计时 + 去做题 + 跳过这次休息），除「去做题」外每个动作都要密码，密码错了显示「还差 4:32」这类剩余时间。**（2026-11-12 代码已改：去掉 2 小时、每日页三个加时动作收进「家长入口」、两页都把「去做题」放最上；见「做题换时长」一节。）**
+   - `app/src/main/java/app/orchard/tv/ui/parental/LockScreen.kt`：两个锁屏页照原型——每日页（今日已看 / 上限 + 去做题 / 家长入口）、间隔页（mm:ss 倒计时，满一小时改 h:mm——环里放不下 h:mm:ss + 去做题 + 跳过这次休息），除「去做题」外每个动作都要密码，密码错了显示「还差 4:32」这类剩余时间。**（2026-11-12 代码已改：去掉 2 小时、每日页三个加时动作收进「家长入口」、两页都把「去做题」放最上；见「做题换时长」一节。）**
    - 守护两处：`updateKeyFilter()` 在锁屏期间无论 `isDefaultHome()` 都过滤 HOME；`onKeyEvent` 拿走 HOME 并 `bringUp`；`onAccessibilityEvent` 见到别的 Activity 到前台就把锁屏顶回去；`goHome()` 在锁屏期间改为拉锁屏而不是主屏。
    - 失败计数：`parental/Attempts.kt`（见下面第 168 行那条），7 条单测 `AttemptsTest.kt`。
    - 没密码时不锁屏（保险，不是功能）：`hasPin == false` 却有限制，等于没人能解开这张锁，日额度会把电视按到零点。`LockActivity` 遇到这种情况直接放行并写 `DiagLog`，`bringUp` 也不再拉。设置页的流程（先过密码门才能看见额度）产生不了这个状态，所以它只可能是坏数据。

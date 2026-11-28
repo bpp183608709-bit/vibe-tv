@@ -19,7 +19,7 @@
 | 证书 | 家长页用 Let's Encrypt **域名证书** `tvparent.vibedemo.cn`，**2027-02-17 06:58 GMT 到期**，`cert-hook.sh` 自动搬运；9443 用自签 CA，手机必弹警告，那是给电视钉的。旧 IP 证书已于 2026-11-19 `certbot delete` |
 | 电视 | TCL `Aerial TV`，APK `versionCode=91`，已绑账号，做题→签票→兑换 30 分钟在公网跑通 |
 | 验收 | 本地 SQLite **256/256**、`pytest` **277 passed / 1 skipped**；MySQL 空库跑法见 §4 |
-| 卡在哪 | 无阻断项。R2/R3 已于 2026-11-27 发布（§6.2），R4 监控 timer + 复核队列同日上线（§6.3），R5 电视端代码已完成待装机（§6.4）；剩余 R6 数据运营 |
+| 卡在哪 | 无阻断项。R2/R3 已于 2026-11-27 发布（§6.2），R4 监控 timer + 复核队列同日上线（§6.3），R5 电视端真机验过（§6.4），三处观感修正进 1.74（§6.5）；剩余 R6 数据运营 |
 
 ---
 
@@ -392,13 +392,11 @@ SELECT COUNT(*) FROM generated_question;   -- 校验通过的题才会进来
 | 2 | 抽查页打开 4 秒后自己退回锁屏 | `startDrill()` 未刷新 `touchedAt`，继承了上一组最后一次作答的 3 分钟闲置截止 | 开头 `touch()`；回归：结果页停 3.5 分钟再进抽查，页面稳定 |
 | 3 | 结束页按钮写「回到锁屏」，实际回结果页 | 复用了 `parental_quiz_back` | 新增 `parental_quiz_drill_back`（五语「回到成绩」） |
 
-**这次真机测试在生产留下的数据（如实）**：设备 `01M8FWNSMPQ3VVNEQ0H0ZGGK8S` 今日
-`quiz_answer` 15 行（12 对 / 3 错）、`daily_state` success_count=3、awarded_ms=5 400 000——
-即今天的「三组 / 90 分钟」额度已被测试用完。这条 `daily_state` 是本次测试造出来的
-（09:34 之前电视的 `dailyUsed` 与 `sessionUsed` 都是 0），已按「只清自己造的东西」清零，
-所以孩子今天照常可以挣时长。15 行作答**保留**——那是真发生过的答题，删掉反而让掌握度失真。
-`generation_task` / `generated_question` / `generation_attempt` 仍是 0 行（题池够用，没触发补题）。
-若将来还要手工还额度，用这一行（**只清计数，不动作答记录**）：
+**这次真机测试在生产留下的数据（如实，同日已全部清理，见 §6.5）**：设备
+`01M8FWNSMPQ3VVNEQ0H0ZGGK8S` 今日 `quiz_answer` 15 行（12 对 / 3 错）、`daily_state`
+success_count=3、awarded_ms=5 400 000——即今天的「三组 / 90 分钟」额度被测试用完。
+这些行全部是联调造的（09:34 之前 `dailyUsed`、`sessionUsed` 都是 0），当天第二次联调后被
+一并删除，恢复到 11-28 上午之前的状态。若将来还要手工还额度，用这一行（**只清计数**）：
 
 ```sql
 UPDATE quiz.daily_state SET success_count=0, attempt_count=0, fail_count=0,
@@ -415,6 +413,35 @@ adb connect 192.168.6.123:5555
 adb install -r app/build/outputs/apk/standard/release/app-standard-release.apk
 adb shell am broadcast -a app.orchard.tv.CONFIG -n app.orchard.tv/.guard.ConfigReceiver --ez parental_state true
 ```
+
+### 6.5 ✅ 已完成（2026-11-28 10:11–10:40）：电视端三处观感修正（真机验过，1.74）
+
+三个都是「坐在沙发上才看得出来」的问题，没有一个被单测覆盖：
+
+| # | 现象 | 根因 | 修法 |
+|---|---|---|---|
+| 1 | 锁屏倒计时是小时级时，数字冲出圆圈 | `parental_clock_hours` 是 `h:mm:ss`，7 个字符塞进 152dp 的环；休息时长满一小时时第一眼就是 `1:00:00` | 格式改 `h:mm`（五语同步），另按字数降字号：4 字符 42sp、5 字符 34sp |
+| 2 | 选项多字时字号偏小，三米外看不清 | 选项用 `Type.Body`（**14sp**），只有题干是 24sp；选项是这张页面要读的东西 | 按本组最长选项算字号，`520dp / 宽度单位`，夹在 16–22sp；短选项（"visit"）拿满 22sp，长选项（30 字）降到 17sp，仍是一行 |
+| 3 | 通过了还显示「再练一组」 | `canDrill` 只看有没有错题，不看通没通过 | 通过页不再出这个入口（`drill = canDrill && !passed`）；错过题的通过仍留「看看错题（n）」；**失败页的三颗按钮不变** |
+
+**真机验证（小米电视 MiTV_MFTP0，192.168.6.123）**：
+
+| 场景 | 结果 |
+|---|---|
+| `interval=60` 计满单次时长 | 环内显示 `1:59`，完整落在圆环里，不再压到弧线 |
+| 选项 9 字 / 20 字 / 30 字三组题 | 全部单行、无裁切；截图对比 14sp 时期明显放大 |
+| 5/5 通过 | 只有「继续观看」 |
+| 4/5 通过（含 1 道错题） | 「继续观看」+「看看错题（1）」，**没有「再练一组」** |
+| 0/5 未通过 | 三颗按钮齐全；点「再练一组」抽查页照常打开（入口没被误伤） |
+
+**联调数据清理（与 §6.4 口径一致，这次做彻底）**：今日 30 行 `quiz_answer`
+（09:36–10:23，全部来自两次联调）、1 行 `weakness`（`english-6up-d02`，由这些作答算出来的）、
+1 行 `daily_state` 均已删除，删前各存一份在
+`/var/backups/wrong-quiz/testdata-*.sql`。`question` 仍 1917，生成管道三表仍 0 行。
+电视侧家长设置回 `daily:0 / session:60 / interval:20`，`parental_reset` 已跑，`state=Normal`。
+
+包：`versionCode 93 / versionName 1.74`，standard 与 guard 均出包成功；app 单测 225 passed，
+零表达 `ok (57 wire keys, 9 banned words)`。
 
 ---
 
