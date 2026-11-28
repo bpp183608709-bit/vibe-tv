@@ -33,6 +33,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.orchard.tv.R
@@ -285,6 +286,7 @@ private fun Choices(run: QuizRun, stage: QuizRun.Stage.Asking) {
     // Five options are rare but possible; the rows give up a few dp each rather than the page
     // giving up its bottom line off the 540dp canvas.
     val dense = stage.question.options.size > 4
+    val size = optionTextSize(stage.question.options.map { it.text })
     Column(Modifier.width(620.dp), verticalArrangement = Arrangement.spacedBy(if (dense) 8.dp else 9.dp)) {
         stage.question.options.forEachIndexed { i, option ->
             Reveal(i.coerceAtMost(3)) {
@@ -294,6 +296,7 @@ private fun Choices(run: QuizRun, stage: QuizRun.Stage.Asking) {
                     enabled = stage.feedback == null,
                     focusRequester = if (i == 0) first else null,
                     height = if (dense) 42.dp else 46.dp,
+                    textSize = size,
                     onClick = { run.choose(option.label) },
                 )
             }
@@ -317,6 +320,34 @@ private fun optionState(stage: QuizRun.Stage.Asking, option: QuizOption): Option
     }
 }
 
+/**
+ * How big an option's text is drawn.
+ *
+ * **14sp was a caption, not an answer** (2026-11-28): measured on the television from the sofa, an
+ * option with a dozen characters in it could not be read without leaning forward, which is the one
+ * thing this page must not ask of a child. The size now comes from the widest option in the group,
+ * so that option still fits on one line inside the row's own width and every row keeps its height —
+ * equal rows are worth more than an oversized "12".
+ */
+private fun optionTextSize(options: List<String>): TextUnit {
+    val widest = options.maxOfOrNull(::optionWidth) ?: 0f
+    return (OPTION_TEXT_ROOM / widest.coerceAtLeast(1f)).coerceIn(OPTION_TEXT_MIN, OPTION_TEXT_MAX).sp
+}
+
+/** An option's width in em: a Chinese character is one, a Latin one a little over half. */
+private fun optionWidth(text: String): Float {
+    var units = 0f
+    for (c in text) units += if (c.code >= 0x2E80) 1f else 0.55f
+    return units
+}
+
+/** What the text has to live in: 620dp row, less its padding, the letter box and the verdict mark. */
+private const val OPTION_TEXT_ROOM = 520f
+
+/** Larger than the stem is wrong; smaller than this and it is a caption again. */
+private const val OPTION_TEXT_MAX = 22f
+private const val OPTION_TEXT_MIN = 16f
+
 @Composable
 private fun OptionRow(
     option: QuizOption,
@@ -324,6 +355,7 @@ private fun OptionRow(
     enabled: Boolean,
     focusRequester: FocusRequester?,
     height: Dp = 46.dp,
+    textSize: TextUnit = Type.Body.fontSize,
     onClick: () -> Unit,
 ) {
     Pressable(onClick = onClick, enabled = enabled, focusRequester = focusRequester, focusedScale = 1.02f) { press ->
@@ -380,7 +412,7 @@ private fun OptionRow(
             }
             BasicText(
                 option.text,
-                style = Type.Body.copy(color = fg, fontWeight = FontWeight.W500),
+                style = Type.Body.copy(color = fg, fontWeight = FontWeight.W500, fontSize = textSize),
                 modifier = Modifier.weight(1f),
                 maxLines = 2,
             )
@@ -633,6 +665,7 @@ private fun DrillChoices(run: QuizRun, stage: QuizRun.Stage.Drilling) {
     }
     val options = stage.question.options
     val dense = options.size > 4
+    val size = optionTextSize(options)
     Column(Modifier.width(620.dp), verticalArrangement = Arrangement.spacedBy(if (dense) 8.dp else 9.dp)) {
         options.forEachIndexed { i, text ->
             val label = ('A' + i).toString()
@@ -650,6 +683,7 @@ private fun DrillChoices(run: QuizRun, stage: QuizRun.Stage.Drilling) {
                     enabled = stage.right == null && !stage.sending,
                     focusRequester = if (i == 0) first else null,
                     height = if (dense) 42.dp else 46.dp,
+                    textSize = size,
                     onClick = { run.answerDrill(label) },
                 )
             }
@@ -829,9 +863,14 @@ private fun Verdict(
             }
             Spacer(Modifier.height(24.dp))
             val continueWatching = stage.awardMinutes > 0
+            // 再练一组 belongs to the group that failed (2026-11-28, from the sofa): a pass has
+            // already earned its minutes, and offering five more questions on top of it says "not
+            // done yet" to a child who has just been told he is. The mistakes are still one press
+            // away under 看看错题, which is where a second look belongs.
+            val drill = canDrill && !passed
             Reveal(3) {
                 // Three buttons share 560dp, so each gives up 32dp rather than the row wrapping.
-                val narrow = canDrill && verdict.review.isNotEmpty()
+                val narrow = drill && verdict.review.isNotEmpty()
                 val width = if (narrow) 166.dp else 200.dp
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     QuizButton(
@@ -854,7 +893,7 @@ private fun Verdict(
                     }
                     // Five more questions on the topic that just cost marks. Silent about why: no
                     // topic name, no count of weak spots, no promise that it will help.
-                    if (canDrill) {
+                    if (drill) {
                         QuizButton(
                             label = R.string.parental_quiz_drill,
                             primary = false,
