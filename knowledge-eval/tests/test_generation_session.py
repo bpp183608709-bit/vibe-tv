@@ -200,6 +200,42 @@ def test_preset_answer_is_graded_from_question_answer(gen_db, add_questions, add
                           now_iso=T0) == {"correct": False}
 
 
+def test_preset_choice_is_graded_by_its_option_label(gen_db, add_questions, add_weakness):
+    """预置选择题的正确答案在 `question_option`，不在 `answer_norm`。
+
+    生产库里选择题的 `answer_norm` 是 NULL（`id=127` 那道「灯塔在轮船北偏东 35°」就是），
+    正确答案只在 `question_option.is_correct=1` 那一行。抽查时电视端送来的是字母，
+    少了这一段映射，每一道选择题都会判错——真机上就是这么发现的第一条。
+    """
+    add_weakness()
+    code = "math-6up-d05-q02"
+    gen_db.execute(
+        "INSERT INTO question (id, textbook_id, topic_id, code, angle, ability_tag, difficulty,"
+        " qtype, stem, stem_len, answer_norm, verify_status, template_key, param_hash)"
+        " VALUES (1200, 1, 1, ?, 'recall', '理解意义', 2, 'choice', '灯塔在北偏东 35°…', 20,"
+        " NULL, 'manual_ok', 't900', 'h900')",
+        (code,),
+    )
+    for label, text, correct in (
+        ("A", "灯塔的正北方向", 0),
+        ("B", "正北方向向东转过的角", 1),
+        ("C", "正东方向向北转过的角", 0),
+    ):
+        gen_db.execute(
+            "INSERT INTO question_option (question_id, label, text, is_correct) VALUES (1200, ?, ?, ?)",
+            (label, text, correct),
+        )
+
+    def ask(chosen: str) -> bool:
+        return session.answer(gen_db, device_id=DEVICE, topic_id=1, key=code, chosen=chosen,
+                              now_iso=T0)["correct"]
+
+    assert ask("B") is True
+    assert ask("正北方向向东转过的角") is True
+    assert ask("A") is False
+    assert ask("正东方向向北转过的角") is False
+
+
 # ---------------------------------------------------------------------------
 # 负样本：兜底题不许进题库
 # ---------------------------------------------------------------------------

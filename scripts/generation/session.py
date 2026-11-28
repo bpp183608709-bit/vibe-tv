@@ -116,6 +116,12 @@ def _grade_generated(row: dict, chosen: str) -> bool:
 
 
 def _grade_preset(db, question: dict, chosen: str) -> bool:
+    """预置题的判分，口径与 `server/app/grade.py::_accepted_answers` 一致。
+
+    选择题的正确答案在 `question_option`（`is_correct=1` 的那个）里，不在 `question_answer`，
+    而且 `answer_norm` 对选择题常年是 NULL。少了这一段，电视端送来的字母 `B` 永远比不上一个
+    空集合——真机抽查时表现为「每一道选择题都判错」。
+    """
     candidate = validator.normalise_answer(chosen)
     accepted = [question.get("answer_norm") or ""]
     accepted += [
@@ -124,6 +130,12 @@ def _grade_preset(db, question: dict, chosen: str) -> bool:
             (question["id"],),
         )
     ]
+    # 字母与选项原文都认：遥控器给字母，H5 可能直接给文本。
+    for row in db.query(
+        "SELECT label, text FROM question_option WHERE question_id = ? AND is_correct = 1",
+        (question["id"],),
+    ):
+        accepted += [row["label"], row["text"]]
     return any(candidate == validator.normalise_answer(item) for item in accepted if item)
 
 
