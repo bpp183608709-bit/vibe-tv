@@ -299,7 +299,7 @@
     <string name="parental_lock_blocked_hint">Клавіатура тимчасово закрита: п’ять помилок поспіль.</string>
     <string name="parental_lock_blocked">Закрито на %1$s після п’яти помилок поспіль.</string>
     <string name="parental_clock">%1$d:%2$02d</string>
-    <string name="parental_clock_hours">%1$d:%2$02d:%3$02d</string>
+    <string name="parental_clock_hours">%1$d:%2$02d</string>
 
     <!-- Тест за час (docs/PARENTAL.md, 做题换时长). -->
     <string name="parental_lock_quiz">Пройти тест за 30 хвилин</string>

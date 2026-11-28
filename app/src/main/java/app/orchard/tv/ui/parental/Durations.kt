@@ -27,12 +27,19 @@ internal fun durationText(minutes: Int): String = when {
 @Composable
 internal fun durationText(millis: Long): String = durationText((millis / 60_000L).toInt())
 
-/** The lock screen's countdown, m:ss — and past an hour h:mm:ss, which the interval cannot reach. */
+/**
+ * The lock screen's countdown, m:ss — and h:mm past an hour.
+ *
+ * **No seconds once an interval is hours long** (2026-11-28): the ring is 152dp and the reading sits
+ * inside it, so `1:59:30` ran out through the ring's own edge on a television. Dropping the seconds
+ * above an hour keeps the digits inside the circle and costs nothing — at two hours left, the minute
+ * is the only digit anyone reads.
+ */
 @Composable
 internal fun clockText(seconds: Int): String {
     val s = seconds.coerceAtLeast(0)
     return if (s >= 3600) {
-        stringResource(R.string.parental_clock_hours, s / 3600, s % 3600 / 60, s % 60)
+        stringResource(R.string.parental_clock_hours, s / 3600, s % 3600 / 60)
     } else {
         stringResource(R.string.parental_clock, s / 60, s % 60)
     }

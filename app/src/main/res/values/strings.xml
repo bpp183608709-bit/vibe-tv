@@ -310,7 +310,7 @@
     <string name="parental_lock_blocked_hint">The keypad is shut for a while: five wrong entries in a row.</string>
     <string name="parental_lock_blocked">Shut for %1$s after five wrong entries.</string>
     <string name="parental_clock">%1$d:%2$02d</string>
-    <string name="parental_clock_hours">%1$d:%2$02d:%3$02d</string>
+    <string name="parental_clock_hours">%1$d:%2$02d</string>
 
     <!-- Quiz for time (docs/PARENTAL.md, 做题换时长). The first action on the daily lock, and the
          only one that does not ask for the password. -->

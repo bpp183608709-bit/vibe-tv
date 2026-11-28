@@ -179,13 +179,16 @@ private fun BoxScope.LockBody(
             Spacer(Modifier.height(14.dp))
             Reveal(2) {
                 val left = (leftSec * 1_000f / ui.intervalMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
+                // 42sp fills a 152dp ring with four digits and a colon; a fifth character (10:05, a
+                // ten-hour interval) has to give a little back or it runs over the arc.
+                val reading = clockText(leftSec)
                 CountdownRing(progress = left, tint = Palette.Green, size = 152.dp) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         // Tabular digits: without them the countdown shifts sideways on every tick.
                         BasicText(
-                            clockText(leftSec),
+                            reading,
                             style = Type.LargeTitle.copy(
-                                fontSize = 42.sp,
+                                fontSize = if (reading.length > 4) 34.sp else 42.sp,
                                 fontWeight = FontWeight.W700,
                                 fontFeatureSettings = "tnum",
                             ),
@@ -416,7 +419,8 @@ private fun carryOut(action: Action) = when (action) {
 /** The countdown as a string for the keypad's warning, which is built outside a composable. */
 private fun clockString(context: android.content.Context, seconds: Int): String =
     if (seconds >= 3600) {
-        context.getString(R.string.parental_clock_hours, seconds / 3600, seconds % 3600 / 60, seconds % 60)
+        // h:mm, same as [clockText]: an hours-long wait is read in hours and minutes.
+        context.getString(R.string.parental_clock_hours, seconds / 3600, seconds % 3600 / 60)
     } else {
         context.getString(R.string.parental_clock, seconds / 60, seconds % 60)
     }

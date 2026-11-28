@@ -309,7 +309,7 @@
     <string name="parental_lock_blocked_hint">连错 5 次，请稍后再试。</string>
     <string name="parental_lock_blocked">连错 5 次，%1$s 后再试。</string>
     <string name="parental_clock">%1$d:%2$02d</string>
-    <string name="parental_clock_hours">%1$d:%2$02d:%3$02d</string>
+    <string name="parental_clock_hours">%1$d:%2$02d</string>
 
     <!-- 做题换时长（docs/PARENTAL.md 做题换时长）。锁屏页第一项动作，不需要密码。 -->
     <string name="parental_lock_quiz">去做题，换 30 分钟</string>
