@@ -109,12 +109,17 @@ object AppCatalog {
     private const val CATEGORY_APPSTORE_LAUNCHER = "android.intent.category.APPSTORE_LAUNCHER"
 
     /**
-     * Firmware apps that the maker's own launcher shows but that declare no launcher category at
-     * all, so no query finds them. Verified on Xiaomi MiTV-MFTR0.
+     * Apps with no intent filter a launcher-category query can match — the action is not
+     * ACTION_MAIN, or there is no launcher category at all — so no query finds them; most are
+     * firmware apps the maker's own launcher shows. Each entry names the TV it was found on.
      */
     private val UNLISTED_ENTRIES = listOf(
         ComponentName("com.xiaomi.mitv.mediaexplorer", "com.xiaomi.mitv.mediaexplorer.NewScraperMainEntryActivity"), // 高清播放器
         ComponentName("com.xiaomi.smarthome.tv", "com.xiaomi.smarthome.tv.ui.MainActivity"), // 米家
+        // 电视商城 on MiTV-MFFU0 (Android 14, OS4.0.18), from a dumpsys package on the TV: its entry
+        // is xiaomi.mitv.shop.action.SHOP_HOME_ACTIVITY + CATEGORY_LAUNCHER, with a second filter of
+        // ACTION_MAIN + CATEGORY_MONKEY, so no launcher-category query matches it (#1800's shape).
+        ComponentName("com.xiaomi.mitv.shop", "com.xiaomi.mitv.shop.ShopHomeActivity"),
     )
 
     /**
