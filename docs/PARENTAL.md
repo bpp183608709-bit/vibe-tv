@@ -62,10 +62,17 @@
 三级信号，从准到粗，取当前可用的最高一级：
 
 1. **精确**：`MediaSessionManager.getActiveSessions()` 里有 `playbackState == PLAYING` 的会话。Aerial 已经通过安装脚本拿到通知监听权限（`RevivalListener`），但这一级只在真正发布会话的电视上可用——读得到列表而列表恒空时，它等于不可用（见下条）。
-2. **前台 App**：前台包名属于视频类 App（沿用 `apps/TileRecipes.kt` 的包名表），且不在 Aerial 自己里。
+2. **前台 App**：前台包名属于视频类 App（沿用 `apps/TileRecipes.kt` 的包名表），**且此刻有音频在放**
+   （`AudioManager.isMusicActive()`）。只有第二条成立时，包名才单独算数（2026-11-29 修，见下）。
 3. **兜底：设备使用时长**：屏幕亮 + `elapsedRealtime()` 在推进 + 前台不是 Aerial、不是系统设置/桌面 → 计入。
 
 **空列表不等于「没在看」（`SessionVerdict`）**：`getActiveSessions` 返回空列表有两种意思——真没在播，或者这台电视上的视频 App 根本不发布会话。本机是后者：开着通知监听放 120 秒云视听极光，计数为 0，因为每个 tick 都把空列表读成了「暂停」。所以空列表只有在**这台设备至少答过一次非空会话**之后才被当成「没在播」；在那之前一律答「不知道」（null），交给第二、三级。判定按进程重置，不做持久化：固件升级后开始发布会话的电视下次启动就自动用上精确级。
+
+**第二层为什么还要「有声音」**（2026-11-29，小米电视 MiTV-MFTP0 实测）：本机视频 App 不发布会话，第二层原本只认包名，于是孩子停在银河奇异果的**海报墙**（`com.gala.video.app.epg.HomeActivity`）也在计——日志 `watching=true level=Foreground front=com.gitvdemo.video`，一直涨，而同一刻 `dumpsys audio` 里 `state:started` 的播放器是 **0 个**。点进正片（`PlayerActivity`）后立刻出现 `OpenSL ES AudioPlayer … state:started usage=USAGE_MEDIA`（uid 10057），挂在首页时没有。所以第二层的判据改成「视频 App 在前台**且**有音轨在放」。
+
+- **静音不算「没在看」**：音量 0 时音轨仍是 started，`isMusicActive()` 照旧为真，孩子把电视调成静音绕不过去。真正会停的只有「暂停」，而那本来就不该计。
+- **代价：没有音轨的无声视频会漏计**。这是三层里唯一偏小的方向，所以只用在第二层；Aerial 不认识的 App 仍走第三层的粗口径（亮屏即计），保守方向不变。
+- 点按音效（`USAGE_ASSISTANCE_SONIFICATION`）不进 music stream，不会把首页误判成在放。
 
 两级都拿不到时的底线是「不知道就不算在看」：屏幕亮着但前台未知（没有使用情况权限）时计 0，而不是猜「亮着就一定在看」——那样孩子坐在桌面上也会被锁，比漏计更难解释。
 

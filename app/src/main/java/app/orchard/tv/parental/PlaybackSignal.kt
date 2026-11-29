@@ -2,6 +2,7 @@ package app.orchard.tv.parental
 
 import android.content.ComponentName
 import android.content.Context
+import android.media.AudioManager
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.PowerManager
@@ -18,8 +19,8 @@ import app.orchard.tv.guard.RevivalListener
  *     [RevivalListener], which is the notification listener `getActiveSessions` wants. It answers
  *     precisely only where the apps publish sessions; on the TVs here they do not, and an empty
  *     list falls through to the coarser tiers ([SessionVerdict]).
- *  2. **The foreground app** — a known video app is in front. Only used when no session can be
- *     read.
+ *  2. **The foreground app** — a known video app is in front *and sound is playing*. Only used when
+ *     no session can be read.
  *  3. **Roughly** — the screen is on and the app in front is neither Aerial, a launcher nor
  *     settings. Its error leans towards counting too much, which is the safe direction for a
  *     limit.
@@ -38,6 +39,16 @@ import app.orchard.tv.guard.RevivalListener
  *  - **Nothing playing and nothing known counts as nothing watched.** Guessing "the screen is on,
  *    so it is being watched" would lock a child out for sitting on the launcher, which is worse
  *    than a limit that misses.
+ *  - **Level 2 asks whether sound is playing too** (2026-11-29). The package name alone counted a
+ *    child browsing 银河奇异果's poster wall as watching: on this TV no app publishes a session, so
+ *    no list can tell "playing" from "idle", and 120 s of the app's home screen with **zero**
+ *    `state:started` players in `dumpsys audio` was counted in full. The audio track is the only
+ *    evidence of playback this TV offers: a real 奇异果 正片 registers one
+ *    (`OpenSL ES AudioPlayer … state:started usage=USAGE_MEDIA`), its home page registers none.
+ *    The check does not make muting a way around the limit — a muted player still holds a started
+ *    track; only pausing stops it. It costs the rare video with no audio track (not counted), which
+ *    is the one direction that can hide watching, so it is only applied to level 2: an app Aerial
+ *    does not know is still counted on a lit screen (level 3, unchanged).
  *  - **Aerial never enables the notification listener itself.** `tools/install.sh` does, and the
  *    grant can be missing (Xiaomi rewrites secure settings around standby: `enabled_notification_
  *    listeners` was null on MiTV-MFTP0, 2026-11-01). With the listener enabled, `getActiveSessions`
@@ -85,6 +96,13 @@ class PlaybackSignal(
 
         /** The package in front, or null when it is not known (no usage stats). */
         fun foreground(): String?
+
+        /**
+         * Something is playing sound: a media player holds a started audio track. Knowable on every
+         * device without a permission, which is what makes it usable where sessions are not — see
+         * the class comment. True with the volume at zero, so muting is not a way around it.
+         */
+        fun audioPlaying(): Boolean
 
         /** Screen on and not in standby. */
         fun screenOn(): Boolean
@@ -135,6 +153,9 @@ class PlaybackSignal(
             playing != null -> playing
             front == null -> false
             front in QUIET -> false
+            // Level 2: a video app in front counts only with a started audio track. Its poster wall
+            // is not watching, its 正片 is (see the class comment).
+            front in VIDEO_APPS -> source.audioPlaying()
             // Level 3: on a lit screen, anything that is not a launcher, settings, or Aerial counts.
             else -> true
         }
@@ -278,6 +299,9 @@ private class AndroidSource(private val context: Context) : PlaybackSignal.Sourc
             )
         }.getOrNull()
     }
+
+    override fun audioPlaying(): Boolean =
+        context.getSystemService<AudioManager>()?.isMusicActive == true
 
     override fun foreground(): String? = runCatching {
         val manager = context.getSystemService<UsageStatsManager>() ?: return null

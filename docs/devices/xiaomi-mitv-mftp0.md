@@ -85,6 +85,24 @@ $ adb shell dumpsys notification | grep -A4 "Notification listeners:"
 
 **根因（2026-10-21 查清）**：这台 `ro.config.low_ram=true`。Android 9 的 `NotificationManagerService.canUseManagedServices()` 在低内存设备上对所有非白名单包返回 false（白名单是 framework 资源 `config_allowedManagedServicesOnLowRamDevices`），`allow_listener`、`allow_dnd` 和读 `notification_policy.xml` 时都会过滤掉，所以通知监听、通知助手、勿扰条件提供者（ConditionProvider）三条路全部不通。`settings put secure enabled_notification_listeners` 也没用：Android 8.1 起已批准列表存在 `/data/system/notification_policy.xml`，这个设置只在迁移时读。`ro.*` 属性改不了，这条路在这台上没有办法。
 
+## 计时能拿到什么信号（2026-11-29 实测）
+
+这台电视上三层的可用性，以及各自的证据：
+
+| 信号 | 本机结果 |
+|---|---|
+| `enabled_notification_listeners` | 空（见上一节），`getActiveSessions` 抛 SecurityException → 精确层不可用 |
+| `dumpsys media_session` | `have 0 sessions`，视频 App 一个会话都不发布 |
+| `dumpsys audio` → 播放器 | **可用**：银河奇异果正片 `ID:207 -- type:OpenSL ES AudioPlayer … u/pid:10057/18076 -- state:started -- attr:usage=USAGE_MEDIA`；它的首页（`com.gala.video.app.epg.HomeActivity`）**0 个 started** |
+| 前台包名 | 可用（`UsageEvents.MOVE_TO_FOREGROUND`） |
+
+要点：奇异果走的是 OpenSL ES 原生播放器，不是 Java `AudioTrack`，但同样进 AudioFlinger，`isMusicActive()` 能读到。所以第二层「视频 App 在前台」必须配「有音轨在放」，否则海报墙也会被计时（1.74 及之前的行为）。诊断命令：
+
+```bash
+adb shell dumpsys audio | sed -n '/players:/,/^$/p' | grep state:started
+adb shell logcat -d -s AerialParental:I | tail
+```
+
 ## 待机强停后的复活：同步适配器（1.21）
 
 改用 Android 的同步框架拉起 Aerial（`guard/RevivalSync.kt`）：

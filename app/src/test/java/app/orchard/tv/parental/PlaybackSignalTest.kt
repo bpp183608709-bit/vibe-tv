@@ -16,11 +16,13 @@ class PlaybackSignalTest {
         private val playing: Boolean? = null,
         private val front: String? = null,
         private val on: Boolean = true,
+        private val audio: Boolean = false,
     ) : PlaybackSignal.Source {
         var asked = 0
         override fun ownPackage() = OURS
         override fun mediaPlaying(): Boolean? { asked++; return playing }
         override fun foreground() = front
+        override fun audioPlaying() = audio
         override fun screenOn() = on
     }
 
@@ -44,10 +46,45 @@ class PlaybackSignalTest {
     }
 
     @Test
-    fun withoutSessionsAVideoAppInFrontCounts() {
-        val r = signal(Fake(playing = null, front = "com.ktcp.video"))
+    fun withoutSessionsAVideoAppInFrontCountsWhenSoundIsPlaying() {
+        val r = signal(Fake(playing = null, front = "com.ktcp.video", audio = true))
         assertTrue(r.watching)
         assertEquals(Level.Foreground, r.level)
+    }
+
+    @Test
+    fun aVideoAppsPosterWallIsNotWatching() {
+        // 银河奇异果's home page in front, no audio track started: 120 s of it was counted in full on
+        // MiTV-MFTP0 (2026-11-29) before this check. The level is still Foreground: that is which
+        // signal answered, and the settings page says so.
+        val r = signal(Fake(playing = null, front = "com.gitvdemo.video", audio = false))
+        assertFalse(r.watching)
+        assertEquals(Level.Foreground, r.level)
+    }
+
+    @Test
+    fun aVideoThatIsPausedStopsCountingWithoutSessions() {
+        val r = signal(Fake(playing = null, front = "com.gitvdemo.video", audio = false))
+        assertFalse(r.watching)
+    }
+
+    @Test
+    fun aReadableSessionOutranksTheAudioTrack() {
+        // A session says paused while a preview keeps making noise: the session is the exact answer.
+        val paused = signal(Fake(playing = false, front = "com.gitvdemo.video", audio = true))
+        assertFalse(paused.watching)
+        assertEquals(Level.Precise, paused.level)
+        val playing = signal(Fake(playing = true, front = "com.gitvdemo.video", audio = false))
+        assertTrue(playing.watching)
+    }
+
+    @Test
+    fun anAppAerialDoesNotKnowStillCountsWithoutSound() {
+        // Level 3 is deliberately coarse: it cannot tell an unknown video app from anything else, so
+        // its error stays on the counting side (docs/PARENTAL.md, 计时).
+        val r = signal(Fake(playing = null, front = "com.example.somewhere", audio = false))
+        assertTrue(r.watching)
+        assertEquals(Level.Usage, r.level)
     }
 
     @Test
