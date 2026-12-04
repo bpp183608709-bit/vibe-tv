@@ -48,6 +48,11 @@
       "models": ["MiTV-MFTP0", "MiTV_MFTP0"],
       "note": "Android 9: has picture_backlight, yet changing it leaves the panel as it was (#284, #335).",
       "ignoresPictureBacklight": true
+    },
+    {
+      "models": ["VIMGO"],
+      "note": "VIMGO C1 Pro, a JMGO projector (mt5862, Android 9): screen_brightness is written and the picture stays; the only backlight node is an on/off switch (max_brightness 1), the light engine is in JMGO's middleware (#1887, the reporter's adb test with 0, 8, 60 and 255).",
+      "ignoresScreenBrightness": true
     }
   ]
 }
