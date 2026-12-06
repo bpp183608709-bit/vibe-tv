@@ -59,16 +59,27 @@ object Parental {
         attempts = Attempts(context)
         limits = s.limits()
         day = ParentalStore.dayKey(nowWall)
-        val saved = s.progress()
+        val saved = s.progress(nowWall)
         saved?.let { saved ->
             // Yesterday's counters are dropped; a countdown that crossed midnight is not, it was
-            // already waited out (spec, P1-2).
+            // already waited out (spec, P1-2). A parent window is the evening's business, so it goes
+            // with the day, and one whose deadline has passed while the TV was off is already shut.
             val fresh = saved.day != day
+            // A state written before 2026-12-07 has only the Boolean, which always meant "to the
+            // end of the day": the deadline beside it is the same statement with a clock on it.
+            val savedUntil = when {
+                saved.unrestrictedUntilWallMs > 0L -> saved.unrestrictedUntilWallMs
+                saved.unrestricted -> ParentalStore.dayEndWall(nowWall)
+                else -> 0L
+            }
+            val windowUntil = if (fresh || savedUntil <= nowWall) 0L
+            else deadlineOnElapsed(savedUntil, nowElapsed, nowWall)
             timer.restore(
                 WatchTimer.Snapshot(
                     dailyUsedMs = if (fresh) 0L else saved.dailyUsedMs,
                     dailyExtraMs = if (fresh) 0L else saved.dailyExtraMs,
-                    dailyUnrestricted = !fresh && saved.unrestricted,
+                    dailyPardoned = !fresh && saved.dailyPardoned,
+                    windowUntil = windowUntil,
                     sessionUsedMs = if (fresh) 0L else saved.sessionUsedMs,
                     state = saved.state,
                     // A deadline in wall-clock, back on the clock the timer ticks with. Without one,
@@ -134,32 +145,48 @@ object Parental {
         publish(force = true)
     }
 
-    /** The password's "no limit today": the daily limit only, the session limit keeps running. */
+    /**
+     * 我看一会儿 (2026-12-07): a window of [minutes] during which nothing is counted and nothing
+     * locks, the session limit included. The day's numbers are left exactly as they were, so the
+     * child's budget is not spent by the parent watching (docs/PARENTAL.md 家长窗口).
+     */
+    fun openParentWindow(
+        minutes: Int,
+        nowElapsed: Long = SystemClock.elapsedRealtime(),
+        nowWall: Long = System.currentTimeMillis(),
+    ) {
+        if (minutes <= 0) return
+        timer.openWindow(nowElapsed + minutes * 60_000L, nowElapsed)
+        persist(nowElapsed, nowWall)
+        publish(force = true)
+    }
+
+    /** 我看到今晚: the window's longest step, ending at the 04:00 the day itself ends at. */
     fun liftDailyLimit(nowElapsed: Long = SystemClock.elapsedRealtime(), nowWall: Long = System.currentTimeMillis()) {
-        timer.liftDailyLimit(nowElapsed)
+        timer.openWindow(untilDayEnd(nowElapsed, nowWall), nowElapsed)
         persist(nowElapsed, nowWall)
         publish(force = true)
     }
 
     /**
-     * 今日不限 as a switch, from the settings page: on lifts the daily limit for the rest of the
-     * local day, off puts it back — and locks the screen at once if the day is already spent.
-     * Turning it on writes nothing else: the configured budget is untouched, so tomorrow starts
-     * from the number in the week.
+     * The window as a switch, from the settings page: on opens it until the day ends, off shuts it
+     * and locks the screen at once if the day is already spent — the parent asking for the limit to
+     * apply after all. Turning it on writes nothing else: the configured budget is untouched, so
+     * tomorrow starts from the number in the week.
      */
     fun setDailyUnrestricted(
         on: Boolean,
         nowElapsed: Long = SystemClock.elapsedRealtime(),
         nowWall: Long = System.currentTimeMillis(),
     ) {
-        timer.setDailyUnrestricted(on, nowElapsed)
+        if (on) timer.openWindow(untilDayEnd(nowElapsed, nowWall), nowElapsed) else timer.closeWindow(nowElapsed)
         persist(nowElapsed, nowWall)
         publish(force = true)
     }
 
     /** The password's "skip this interval": the session starts over at once. */
     fun skipInterval(nowElapsed: Long = SystemClock.elapsedRealtime(), nowWall: Long = System.currentTimeMillis()) {
-        timer.skipInterval()
+        timer.skipInterval(nowElapsed)
         persist(nowElapsed, nowWall)
         publish(force = true)
     }
@@ -176,17 +203,18 @@ object Parental {
      * the real counters back with [restoreDay] when it is done.
      */
     fun resetToday(nowElapsed: Long = SystemClock.elapsedRealtime(), nowWall: Long = System.currentTimeMillis()) {
-        restoreDay(0L, 0L, false, 0L, WatchTimer.State.Normal, 0, nowElapsed, nowWall)
+        restoreDay(0L, 0L, 0, 0L, WatchTimer.State.Normal, 0, nowElapsed, nowWall)
     }
 
     /**
      * Today's counters put back exactly as they were — the other half of [resetToday], for a test
-     * that has to move them and then leave the TV as it found it.
+     * that has to move them and then leave the TV as it found it. [windowLeftSec] is how much of a
+     * parent window was still open, in seconds; 0 = none.
      */
     fun restoreDay(
         dailyUsedMs: Long,
         dailyExtraMs: Long,
-        unrestricted: Boolean,
+        windowLeftSec: Int,
         sessionUsedMs: Long,
         state: WatchTimer.State,
         intervalLeftSec: Int,
@@ -197,7 +225,15 @@ object Parental {
         day = ParentalStore.dayKey(nowWall)
         val endsAt = if (state == WatchTimer.State.Interval) nowElapsed + intervalLeftSec.coerceAtLeast(0) * 1000L else 0L
         timer.restore(
-            WatchTimer.Snapshot(dailyUsedMs, dailyExtraMs, unrestricted, sessionUsedMs, state, endsAt),
+            WatchTimer.Snapshot(
+                dailyUsedMs = dailyUsedMs,
+                dailyExtraMs = dailyExtraMs,
+                dailyPardoned = false,
+                windowUntil = if (windowLeftSec > 0) nowElapsed + windowLeftSec * 1000L else 0L,
+                sessionUsedMs = sessionUsedMs,
+                state = state,
+                intervalEndsAt = endsAt,
+            ),
             nowElapsed,
         )
         persist(nowElapsed, nowWall)
@@ -220,6 +256,12 @@ object Parental {
     fun intervalLeftSec(nowElapsed: Long = SystemClock.elapsedRealtime()): Int {
         val ends = ui.intervalEndsAt
         return if (ui.state == WatchTimer.State.Interval && ends > nowElapsed) ((ends - nowElapsed) / 1000L).toInt() else 0
+    }
+
+    /** Seconds left of the parent window, 0 when none is open. */
+    fun windowLeftSec(nowElapsed: Long = SystemClock.elapsedRealtime()): Int {
+        val ends = timer.windowEndsAt
+        return if (ends > nowElapsed) ((ends - nowElapsed) / 1000L).toInt() else 0
     }
 
     /**
@@ -284,18 +326,24 @@ object Parental {
     private fun todayDailyMs(nowWall: Long): Long =
         limits.dailyMsFor(ParentalStore.weekdayOf(ParentalStore.dayKey(nowWall)))
 
+    /** The 04:00 that ends today, on the clock the timer counts with. */
+    private fun untilDayEnd(nowElapsed: Long, nowWall: Long): Long =
+        deadlineOnElapsed(ParentalStore.dayEndWall(nowWall), nowElapsed, nowWall)
+
     private fun persist(nowElapsed: Long, nowWall: Long) {
         val s = store ?: return
         val snap = timer.snapshot()
         val endsWall = if (snap.state == WatchTimer.State.Interval && snap.intervalEndsAt > 0L)
             deadlineOnWall(snap.intervalEndsAt, nowElapsed, nowWall) else 0L
+        val windowWall = if (snap.windowUntil > 0L) deadlineOnWall(snap.windowUntil, nowElapsed, nowWall) else 0L
         s.saveProgress(
             ParentalStore.Progress(
                 day = day,
                 dayBudgetMs = timer.dailyBase,
                 dailyUsedMs = snap.dailyUsedMs,
                 dailyExtraMs = snap.dailyExtraMs,
-                unrestricted = snap.dailyUnrestricted,
+                dailyPardoned = snap.dailyPardoned,
+                unrestrictedUntilWallMs = windowWall,
                 sessionUsedMs = snap.sessionUsedMs,
                 state = snap.state,
                 intervalEndsWallMs = endsWall,
@@ -315,7 +363,7 @@ object Parental {
             sessionBudgetMs = timer.sessionBudgetMs,
             intervalMs = timer.intervalMs,
             intervalEndsAt = snap.intervalEndsAt,
-            unrestrictedToday = snap.dailyUnrestricted,
+            unrestrictedToday = timer.dailyUnrestricted,
             hasPin = store?.hasPin() == true,
             limits = limits,
         )

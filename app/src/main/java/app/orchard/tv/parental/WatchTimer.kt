@@ -10,8 +10,12 @@ package app.orchard.tv.parental
  *    locks: the daily limit gets its own screen, the session limit gets the countdown.
  *  - A session that runs out when the day has nothing left goes straight to [State.DailyLimit]:
  *    making anyone wait out an interval they cannot use would only annoy them.
- *  - "No limit today" lifts the daily limit alone. The session limit and its intervals stay, so
- *    the button says 总时长 rather than 不再限制.
+ *  - "No limit today" is a **window with a deadline** (2026-12-07): while it is open nothing is
+ *    counted and nothing locks, the session limit and its intervals included, and the clock closes
+ *    it again by itself. It used to be a flag that kept counting; the parent's evening is no longer
+ *    taken out of the child's budget.
+ *  - A budget lowered below what was already watched *pardons* the day without stopping the clock:
+ *    that is a different thing from the window, so it has its own flag.
  *  - Extending adds to today only: [dailyExtraMs] is kept apart from the configured budget so a
  *    new day starts from the value in the settings.
  *  - [SESSION_GAP_MS] with nothing playing ends the session, so its budget starts over. Pausing
@@ -40,9 +44,19 @@ class WatchTimer {
     var dailyExtraMs = 0L
         private set
 
-    /** The password's "no limit today": the daily limit only, so the session limit still runs. */
-    var dailyUnrestricted = false
+    /**
+     * 改额度不追溯 (docs/PARENTAL.md): the day is not locked for time watched under a number that has
+     * since been lowered, but the time is still counted and the new number takes over tomorrow.
+     * Distinct from the window below: a pardon leaves the clock running.
+     */
+    var dailyPardoned = false
         private set
+
+    /** The parent window's deadline on the caller's clock; 0 = closed. */
+    private var windowUntilMs = 0L
+
+    /** The last reading any entry point was given, so [dailyUnrestricted] answers without one. */
+    private var nowMs = 0L
 
     var dailyUsedMs = 0L
         private set
@@ -55,6 +69,16 @@ class WatchTimer {
     /** When the countdown ends, on the same clock the caller ticks with; 0 outside [State.Interval]. */
     var intervalEndsAt = 0L
         private set
+
+    /**
+     * The parent window is open: nothing is counted and nothing locks (2026-12-07, docs/PARENTAL.md
+     * 家长窗口). Named after the flag it replaced, which the settings page and the lock screen still
+     * read as "today is not counted against the child".
+     */
+    val dailyUnrestricted: Boolean get() = windowUntilMs > 0L && nowMs < windowUntilMs
+
+    /** When the window closes, on the caller's clock; 0 when none is open. */
+    val windowEndsAt: Long get() = if (dailyUnrestricted) windowUntilMs else 0L
 
     /** Today's budget including what the password added; 0 means no limit. */
     val dailyBudgetMs: Long get() = if (dailyBaseMs == 0L) 0L else dailyBaseMs + dailyExtraMs
@@ -80,13 +104,14 @@ class WatchTimer {
      * A lock that is already up stays up: that one was asked for by the previous number.
      */
     fun configure(dailyMs: Long, sessionMs: Long, interval: Long, now: Long, pardonIfSpent: Boolean = false) {
+        nowMs = now
         dailyBaseMs = dailyMs.coerceAtLeast(0L)
         sessionBaseMs = sessionMs.coerceAtLeast(0L)
         intervalBaseMs = interval.coerceIn(MIN_INTERVAL_MS, MAX_INTERVAL_MS)
-        if (pardonIfSpent && state != State.DailyLimit && dailyBaseMs > 0L && !dailyUnrestricted &&
-            dailyUsedMs >= dailyBudgetMs
+        if (pardonIfSpent && state != State.DailyLimit && dailyBaseMs > 0L && !dailyPardoned &&
+            !dailyUnrestricted && dailyUsedMs >= dailyBudgetMs
         ) {
-            dailyUnrestricted = true
+            dailyPardoned = true
         }
         reevaluate(now)
     }
@@ -104,6 +129,7 @@ class WatchTimer {
         // time is not known to have been watched, so none of it is counted.
         val dt = if (lastTickAt == 0L) 0L else (now - lastTickAt).coerceIn(0L, MAX_TICK_MS)
         lastTickAt = now
+        nowMs = now
 
         checkDeadline(now)
 
@@ -113,18 +139,21 @@ class WatchTimer {
                 if (now - quietSince >= SESSION_GAP_MS) sessionUsedMs = 0L
             } else {
                 quietSince = 0L
-                // Counted even with "no limit today": the settings page still shows what was used.
-                dailyUsedMs += dt
-                if (sessionBaseMs > 0L) sessionUsedMs += dt
-                reevaluate(now)
+                // An open window counts nothing, for either budget: the parent's evening is not the
+                // child's time, and the settings page shows the child's number (2026-12-07).
+                if (!dailyUnrestricted) {
+                    dailyUsedMs += dt
+                    if (sessionBaseMs > 0L) sessionUsedMs += dt
+                    reevaluate(now)
+                }
             }
         }
         return state
     }
 
     /** The password's "skip this interval": the session starts over, the day is untouched. */
-    fun skipInterval() {
-        if (state == State.Interval) endSession()
+    fun skipInterval(now: Long = nowMs) {
+        if (state == State.Interval) endSession(now)
     }
 
     /**
@@ -136,32 +165,56 @@ class WatchTimer {
      * to the one caller that counts. Two tickers a second apart would count every second twice.
      */
     fun checkDeadline(now: Long) {
-        if (state == State.Interval && now >= intervalEndsAt) endSession()
+        nowMs = now
+        // The window ends here rather than in tick, for the same reason the countdown does: the
+        // lock screen and the guard ask without counting, and a window that closed while Home was
+        // not running still has to put the lock back.
+        if (windowUntilMs > 0L && now >= windowUntilMs) {
+            windowUntilMs = 0L
+            reevaluate(now)
+            return
+        }
+        if (state == State.Interval && now >= intervalEndsAt) endSession(now)
     }
 
     /** The password's 30 minutes / 1 hour / 2 hours: today only, the session limit stays. */
     fun extendDaily(extraMs: Long, now: Long) {
+        nowMs = now
         if (dailyBaseMs == 0L) return
         dailyExtraMs += extraMs.coerceAtLeast(0L)
         reevaluate(now)
     }
 
-    /** The password's "no limit today": the daily limit lifts, the session limit keeps running. */
-    fun liftDailyLimit(now: Long) {
-        if (dailyBaseMs == 0L) return
-        dailyUnrestricted = true
+    /**
+     * 我看一会儿 / 我看到今晚 (2026-12-07): a deadline on the caller's clock. Until it passes nothing is
+     * counted and nothing locks; afterwards the day is judged on the numbers it had before, which
+     * [Parental] persists across a restart. Later openings only ever lengthen an open window.
+     *
+     * A day with neither budget has nothing to step out of, and a lock screen that does not exist;
+     * with a session budget alone the window still matters, since it rests that limit too.
+     */
+    fun openWindow(untilMs: Long, now: Long) {
+        nowMs = now
+        if (dailyBaseMs <= 0L && sessionBaseMs <= 0L) return
+        if (untilMs > windowUntilMs) windowUntilMs = untilMs
         reevaluate(now)
     }
 
     /**
-     * 今日不限 put back the way it was found: the settings page's switch, and the other half of
-     * [liftDailyLimit]. Turning it off with the day already spent locks the screen at once — that is
-     * the parent asking for the limit to apply after all.
+     * The window put back the way it was found — the settings page's switch. Turning it off with
+     * the day already spent locks the screen at once: that is the parent asking for the limit to
+     * apply after all.
      */
-    fun setDailyUnrestricted(on: Boolean, now: Long) {
-        if (dailyBaseMs == 0L) return
-        dailyUnrestricted = on
+    fun closeWindow(now: Long) {
+        nowMs = now
+        if (windowUntilMs == 0L) return
+        windowUntilMs = 0L
         reevaluate(now)
+    }
+
+    /** [openWindow] and [closeWindow] as one switch, for the settings page and the probes. */
+    fun setDailyUnrestricted(on: Boolean, until: Long, now: Long) {
+        if (on) openWindow(until, now) else closeWindow(now)
     }
 
     /**
@@ -175,7 +228,9 @@ class WatchTimer {
     fun rollOver(now: Long, dailyMs: Long = -1L) {
         dailyUsedMs = 0L
         dailyExtraMs = 0L
-        dailyUnrestricted = false
+        dailyPardoned = false
+        // A window is the evening's business, not tomorrow's: 04:00 closes it (docs/PARENTAL.md).
+        windowUntilMs = 0L
         if (dailyMs >= 0L) dailyBaseMs = dailyMs
         if (state == State.DailyLimit) {
             state = State.Normal
@@ -184,35 +239,58 @@ class WatchTimer {
     }
 
     /**
-     * What has to survive the process: the counters and the lock. The countdown deadline is kept in
-     * elapsedRealtime here; ParentalStore stores it as wall-clock instead, since elapsedRealtime
-     * restarts at boot.
+     * What has to survive the process: the counters, the lock, and the window's deadline. The
+     * deadline is kept in elapsedRealtime here; ParentalStore stores it as wall-clock instead, since
+     * elapsedRealtime restarts at boot.
      */
     data class Snapshot(
         val dailyUsedMs: Long,
         val dailyExtraMs: Long,
-        val dailyUnrestricted: Boolean,
+        val dailyPardoned: Boolean,
+        val windowUntil: Long,
         val sessionUsedMs: Long,
         val state: State,
         val intervalEndsAt: Long,
     )
 
-    fun snapshot() = Snapshot(dailyUsedMs, dailyExtraMs, dailyUnrestricted, sessionUsedMs, state, intervalEndsAt)
+    fun snapshot() = Snapshot(
+        dailyUsedMs,
+        dailyExtraMs,
+        dailyPardoned,
+        if (dailyUnrestricted) windowUntilMs else 0L,
+        sessionUsedMs,
+        state,
+        intervalEndsAt,
+    )
 
     fun restore(s: Snapshot, now: Long) {
+        nowMs = now
         dailyUsedMs = s.dailyUsedMs
         dailyExtraMs = s.dailyExtraMs
-        dailyUnrestricted = s.dailyUnrestricted
+        dailyPardoned = s.dailyPardoned
+        windowUntilMs = s.windowUntil
         sessionUsedMs = s.sessionUsedMs
         state = s.state
         intervalEndsAt = s.intervalEndsAt
         lastTickAt = now
-        // A countdown whose deadline has already passed while the process was dead ends now.
-        if (state == State.Interval && now >= intervalEndsAt) endSession()
+        // A deadline that passed while the process was dead ends now: the countdown, and the window
+        // that closed in the meantime.
+        if (windowUntilMs > 0L && now >= windowUntilMs) windowUntilMs = 0L
+        if (state == State.Interval && now >= intervalEndsAt) endSession(now)
     }
 
     /** Whichever limit is used up first wins; the daily one wins a tie, so nobody waits for nothing. */
     private fun reevaluate(now: Long) {
+        nowMs = now
+        // An open window outranks both limits: the parent said "not now", and an interval ending in
+        // the middle of their film would only interrupt them. The session counter is left where it
+        // was — the parent's time is not counted into it either, and the break starts over when the
+        // window closes.
+        if (dailyUnrestricted) {
+            intervalEndsAt = 0L
+            state = State.Normal
+            return
+        }
         if (state == State.Interval) {
             when {
                 dailyExhausted() -> {
@@ -220,7 +298,7 @@ class WatchTimer {
                     state = State.DailyLimit
                 }
                 // The settings page raised or lifted the session budget: no point in waiting now.
-                !sessionExhausted() -> endSession()
+                !sessionExhausted() -> endSession(now)
             }
             return
         }
@@ -237,14 +315,15 @@ class WatchTimer {
         }
     }
 
-    private fun endSession() {
+    private fun endSession(now: Long) {
         sessionUsedMs = 0L
         intervalEndsAt = 0L
         state = if (dailyExhausted()) State.DailyLimit else State.Normal
+        nowMs = now
     }
 
     private fun dailyExhausted(): Boolean =
-        !dailyUnrestricted && dailyBaseMs > 0L && dailyUsedMs >= dailyBudgetMs
+        !dailyPardoned && !dailyUnrestricted && dailyBaseMs > 0L && dailyUsedMs >= dailyBudgetMs
 
     private fun sessionExhausted(): Boolean =
         sessionBaseMs > 0L && sessionUsedMs >= sessionBaseMs

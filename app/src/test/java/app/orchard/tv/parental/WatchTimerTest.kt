@@ -51,7 +51,9 @@ class WatchTimerTest {
         play(360)
         timer.configure(mins(60), 0, mins(10), now, pardonIfSpent = true)
         assertEquals(State.Normal, timer.state)
-        assertTrue(timer.dailyUnrestricted)
+        // A pardon is not a window: the clock keeps running, the lock just does not come.
+        assertTrue(timer.dailyPardoned)
+        assertTrue(!timer.dailyUnrestricted)
     }
 
     @Test
@@ -60,7 +62,7 @@ class WatchTimerTest {
         play(20)
         timer.configure(mins(60), 0, mins(10), now)
         assertEquals(State.Normal, timer.state)
-        assertTrue(!timer.dailyUnrestricted)
+        assertTrue(!timer.dailyPardoned)
     }
 
     @Test
@@ -70,7 +72,7 @@ class WatchTimerTest {
         configure(dailyMin = 30)
         play(30)
         assertEquals(State.DailyLimit, timer.state)
-        timer.liftDailyLimit(now)
+        timer.openWindow(now + mins(600), now)
         assertEquals(State.Normal, timer.state)
         timer.configure(mins(30), 0, mins(10), now)
         assertEquals(State.Normal, timer.state)
@@ -79,15 +81,14 @@ class WatchTimerTest {
 
     @Test
     fun theSwitchTakesTheLimitBack() {
-        configure(dailyMin = 0)
-        play(60)
-        // An hour watched, then an hour a day: the day is pardoned, not locked.
-        timer.configure(mins(30), 0, mins(10), now, pardonIfSpent = true)
-        assertEquals(State.Normal, timer.state)
-        assertTrue(timer.dailyUnrestricted)
-        timer.setDailyUnrestricted(false, now)
+        configure(dailyMin = 30)
+        play(30)
         assertEquals(State.DailyLimit, timer.state)
-        timer.setDailyUnrestricted(true, now)
+        timer.setDailyUnrestricted(true, now + mins(600), now)
+        assertEquals(State.Normal, timer.state)
+        timer.setDailyUnrestricted(false, 0L, now)
+        assertEquals(State.DailyLimit, timer.state)
+        timer.setDailyUnrestricted(true, now + mins(600), now)
         assertEquals(State.Normal, timer.state)
     }
 
@@ -153,7 +154,7 @@ class WatchTimerTest {
         // limit that is running here is the session one, and it was not changed.
         timer.configure(mins(5), mins(10), mins(10), now, pardonIfSpent = true)
         assertEquals(State.Interval, timer.state)
-        assertTrue(timer.dailyUnrestricted)
+        assertTrue(timer.dailyPardoned)
     }
 
     @Test
@@ -184,16 +185,101 @@ class WatchTimerTest {
     }
 
     @Test
-    fun noLimitTodayLiftsTheDayOnly() {
+    fun aWindowStopsTheClockAndTheSession() {
+        // 我看 30 分钟 (2026-12-07): while it is open nothing is counted — not the day, not the
+        // session — and the session limit cannot interrupt the parent with an interval.
         configure(dailyMin = 20, sessionMin = 30)
         play(20)
         assertEquals(State.DailyLimit, timer.state)
-        timer.liftDailyLimit(now)
+        val sessionBefore = timer.sessionUsedMs
+        timer.openWindow(now + mins(30), now)
         assertEquals(State.Normal, timer.state)
-        play(10)
+        play(29)
+        assertEquals(State.Normal, timer.state)
+        assertEquals(mins(20), timer.dailyUsedMs)
+        assertEquals(sessionBefore, timer.sessionUsedMs)
+    }
+
+    @Test
+    fun aWindowAlsoRestsASessionOnlyLimit() {
+        // No daily budget, 30 minutes a session: the lock screen that appears is the interval one,
+        // and a parent window has to be able to step out of that too.
+        configure(dailyMin = 0, sessionMin = 30)
+        play(30)
         assertEquals(State.Interval, timer.state)
-        // Still counted, for the settings page to show.
-        assertEquals(mins(30), timer.dailyUsedMs)
+        timer.openWindow(now + mins(30), now)
+        assertEquals(State.Normal, timer.state)
+        play(20)
+        assertEquals(State.Normal, timer.state)
+        // The window closes on the session that was still used up: the break starts over, now.
+        play(11)
+        assertEquals(State.Interval, timer.state)
+    }
+
+    @Test
+    fun aWindowEndsByItselfAndTheDayIsJudgedAgain() {
+        configure(dailyMin = 20, sessionMin = 30)
+        play(20)
+        timer.openWindow(now + mins(30), now)
+        play(30)
+        // The window closed on the tick that passed its deadline; the day was already spent, so the
+        // screen locks again without anyone asking.
+        assertEquals(State.DailyLimit, timer.state)
+        assertEquals(mins(20), timer.dailyUsedMs)
+    }
+
+    @Test
+    fun aWindowWithRoomLeftGoesBackToNormal() {
+        configure(dailyMin = 60, sessionMin = 0)
+        play(10)
+        timer.openWindow(now + mins(30), now)
+        play(29)
+        // Still inside the window: not a second of it was counted.
+        assertEquals(mins(10), timer.dailyUsedMs)
+        assertEquals(State.Normal, timer.state)
+        // The minute that crosses the deadline counts, and the clock runs on from where it was.
+        play(2)
+        assertEquals(State.Normal, timer.state)
+        assertTrue(timer.dailyUsedMs > mins(10))
+        var guard = 0
+        while (timer.state == State.Normal && guard++ < 120) play(1)
+        assertEquals(State.DailyLimit, timer.state)
+    }
+
+    @Test
+    fun aWindowDoesNotSurviveTheDay() {
+        configure(dailyMin = 20)
+        play(20)
+        timer.openWindow(now + mins(600), now)
+        timer.rollOver(now, mins(20))
+        assertEquals(State.Normal, timer.state)
+        assertTrue(!timer.dailyUnrestricted)
+        play(20)
+        assertEquals(State.DailyLimit, timer.state)
+    }
+
+    @Test
+    fun theDayStartedWithoutAWindowStaysWithoutOne() {
+        // The window is the parent's statement about *this* evening: a restore that finds its
+        // deadline passed must not hand out a free day.
+        configure(dailyMin = 20)
+        play(20)
+        timer.restore(
+            WatchTimer.Snapshot(
+                dailyUsedMs = mins(20),
+                dailyExtraMs = 0L,
+                dailyPardoned = false,
+                windowUntil = now - 1_000L,
+                sessionUsedMs = 0L,
+                state = State.Normal,
+                intervalEndsAt = 0L,
+            ),
+            now,
+        )
+        // What the module does on start: the saved counters, then the settings in force.
+        timer.configure(mins(20), 0, mins(10), now)
+        assertEquals(State.DailyLimit, timer.state)
+        assertTrue(!timer.dailyUnrestricted)
     }
 
     @Test

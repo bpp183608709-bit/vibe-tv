@@ -281,7 +281,7 @@
     <string name="parental_note_award">答题能换多少时长。关掉以后，锁屏只剩密码一条路。</string>
     <string name="parental_note_award_each">通过一组加多少分钟。左右每次 15 分钟，调到 0 就是关闭。</string>
     <string name="parental_note_award_day">一天里答题最多能加多少分钟。左右每次 15 分钟，调到 0 就是关闭。</string>
-    <string name="parental_note_unlimited_today">打开：今天不再按每日额度锁屏。关掉：立刻按额度判。跨日自动关闭。</string>
+    <string name="parental_note_unlimited_today">打开：今天到 04:00 不锁屏、也不计时，单次与间隔都不跑。关掉：立刻按额度判。锁屏页的「我看 30 分钟」是同一件事的短版本。</string>
     <string name="parental_week_mon">周一</string>
     <string name="parental_week_tue">周二</string>
     <string name="parental_week_wed">周三</string>
@@ -320,9 +320,13 @@
     <string name="parental_lock_break_title">该休息一下了</string>
     <string name="parental_lock_break_why">已经连续看了 *%1$s*，这次休息 *%2$s*。</string>
     <string name="parental_lock_left">距离可以继续看</string>
-    <string name="parental_lock_extend_30">延长 30 分钟</string>
-    <string name="parental_lock_extend_60">延长 1 小时</string>
-    <string name="parental_lock_lift">今天不再限制</string>
+    <string name="parental_lock_extend_30">给孩子加 30 分钟</string>
+    <string name="parental_lock_extend_60">给孩子加 1 小时</string>
+    <string name="parental_lock_lift">我看到今晚</string>
+    <string name="parental_lock_watch_group">我看一会儿</string>
+    <string name="parental_lock_watch_30">我看 30 分钟</string>
+    <string name="parental_lock_watch_60">我看 1 小时</string>
+    <string name="parental_lock_add_group">给孩子加时</string>
     <string name="parental_lock_skip">跳过这次休息</string>
     <string name="parental_lock_needs_pin">需要密码</string>
     <string name="parental_lock_foot">家长控制 · 做对题或输入密码解除这一屏</string>

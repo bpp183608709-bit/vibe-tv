@@ -331,7 +331,11 @@ private fun Doors(
     }
 }
 
-/** What a parent sees after the password: the three ways to add time, and the way back. */
+/**
+ * What a parent sees after the password: their own time first, then what they can give the child,
+ * and the way back. The two groups are set apart because they mean opposite things — a window is
+ * time the parent takes, an extension is time the child gets (2026-12-07, docs/PARENTAL.md).
+ */
 @Composable
 private fun BoxScope.ParentActions(
     ui: Parental.Ui,
@@ -343,15 +347,15 @@ private fun BoxScope.ParentActions(
         Modifier.align(Alignment.Center).width(620.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Reveal(0) { ScreenIcon(Glyph.Shield, Palette.Green, box = 64.dp, glyphSize = 26.dp) }
-        Spacer(Modifier.height(14.dp))
+        Reveal(0) { ScreenIcon(Glyph.Shield, Palette.Green, box = 56.dp, glyphSize = 24.dp) }
+        Spacer(Modifier.height(10.dp))
         Reveal(1) {
             BasicText(
                 stringResource(R.string.parental_lock_portal_title),
-                style = Type.LargeTitle.copy(fontSize = 26.sp, fontWeight = FontWeight.W600, textAlign = TextAlign.Center),
+                style = Type.LargeTitle.copy(fontSize = 24.sp, fontWeight = FontWeight.W600, textAlign = TextAlign.Center),
             )
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         // The same line the screen behind it carries: a parent who has just typed the password still
         // needs to know what today looks like before choosing a number.
         Reveal(2) {
@@ -362,23 +366,40 @@ private fun BoxScope.ParentActions(
                 style = Type.Body.copy(color = Palette.SecondaryLabel, textAlign = TextAlign.Center),
             )
         }
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(14.dp))
         Reveal(3) {
-            Column(Modifier.width(340.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.width(340.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                GroupLabel(stringResource(R.string.parental_lock_watch_group))
+                // A window stops the clock: nothing is counted and nothing locks, the session limit
+                // included, and it closes itself. That is why it comes first — it is the answer to
+                // "I want to watch now" without spending the child's budget.
                 MenuButton(
-                    title = stringResource(R.string.parental_lock_extend_30),
-                    onClick = { onAction(Action.Half) },
+                    title = stringResource(R.string.parental_lock_watch_30),
+                    onClick = { onAction(Action.Watch30) },
+                    height = ROW_HEIGHT,
                     focusRequester = first,
                 )
                 MenuButton(
-                    title = stringResource(R.string.parental_lock_extend_60),
-                    onClick = { onAction(Action.Hour) },
+                    title = stringResource(R.string.parental_lock_watch_60),
+                    onClick = { onAction(Action.Watch60) },
+                    height = ROW_HEIGHT,
                 )
-                // The last one ends the evening, and it is the only action that outlives the limit
-                // setting — so it is set apart by its place in the list, not by a colour of its own.
                 MenuButton(
                     title = stringResource(R.string.parental_lock_lift),
-                    onClick = { onAction(Action.Lift) },
+                    onClick = { onAction(Action.Evening) },
+                    height = ROW_HEIGHT,
+                )
+                Spacer(Modifier.height(2.dp))
+                GroupLabel(stringResource(R.string.parental_lock_add_group))
+                MenuButton(
+                    title = stringResource(R.string.parental_lock_extend_30),
+                    onClick = { onAction(Action.Add30) },
+                    height = ROW_HEIGHT,
+                )
+                MenuButton(
+                    title = stringResource(R.string.parental_lock_extend_60),
+                    onClick = { onAction(Action.Add60) },
+                    height = ROW_HEIGHT,
                 )
                 Spacer(Modifier.height(2.dp))
                 MenuButton(
@@ -386,24 +407,42 @@ private fun BoxScope.ParentActions(
                     onClick = onBack,
                     glyph = Glyph.ChevronLeft,
                     tier = ButtonTier.Quiet,
+                    height = ROW_HEIGHT,
                 )
             }
         }
     }
 }
 
-/** What a lock screen can offer: the quiz, the way into the parent's three actions, the three
- * themselves, and the one way past a break. */
-private enum class Action { Quiz, Portal, Half, Hour, Lift, Skip }
+/** Five rows and a way back have to fit an uncropped 540dp: 46 rather than the usual 50. */
+private val ROW_HEIGHT = 46.dp
+
+/** A quiet line over a group of rows; the grouping is the message, so it stays uncoloured. */
+@Composable
+private fun GroupLabel(text: String) {
+    BasicText(
+        text,
+        modifier = Modifier.padding(start = 4.dp),
+        style = Type.Headline.copy(color = Palette.SecondaryLabel),
+    )
+}
+
+/**
+ * What a lock screen can offer: the quiz, the way into the parent's actions, the five actions
+ * themselves, and the one way past a break.
+ */
+private enum class Action { Quiz, Portal, Skip, Watch30, Watch60, Evening, Add30, Add60 }
 
 /** The quiz door says what the household has made a group worth (答题加时), not a constant. */
 @Composable
 private fun actionTitle(action: Action, awardMinutes: Int): String = when (action) {
     Action.Quiz -> stringResource(R.string.parental_lock_quiz, awardMinutes)
     Action.Skip -> stringResource(R.string.parental_lock_skip)
-    Action.Half -> stringResource(R.string.parental_lock_extend_30)
-    Action.Hour -> stringResource(R.string.parental_lock_extend_60)
-    Action.Lift -> stringResource(R.string.parental_lock_lift)
+    Action.Watch30 -> stringResource(R.string.parental_lock_watch_30)
+    Action.Watch60 -> stringResource(R.string.parental_lock_watch_60)
+    Action.Evening -> stringResource(R.string.parental_lock_lift)
+    Action.Add30 -> stringResource(R.string.parental_lock_extend_30)
+    Action.Add60 -> stringResource(R.string.parental_lock_extend_60)
     Action.Portal -> stringResource(R.string.parental_lock_portal)
 }
 
@@ -413,9 +452,13 @@ private fun actionTitle(action: Action, awardMinutes: Int): String = when (actio
  * reason.
  */
 private fun carryOut(action: Action) = when (action) {
-    Action.Half -> Parental.extendDaily(30L * 60_000)
-    Action.Hour -> Parental.extendDaily(60L * 60_000)
-    Action.Lift -> Parental.liftDailyLimit()
+    // A window: the parent's own time, not the child's.
+    Action.Watch30 -> Parental.openParentWindow(30)
+    Action.Watch60 -> Parental.openParentWindow(60)
+    Action.Evening -> Parental.liftDailyLimit()
+    // An extension: time added to today's budget, which the child can use as well.
+    Action.Add30 -> Parental.extendDaily(30L * 60_000)
+    Action.Add60 -> Parental.extendDaily(60L * 60_000)
     Action.Skip -> Parental.skipInterval()
     // The quiz opens its own page without asking for a password, and the portal is opened by the
     // keypad's success rather than by an action of its own — see the callers.

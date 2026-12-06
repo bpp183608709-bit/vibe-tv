@@ -45,7 +45,10 @@ object ParentalProbe {
             .put("sessionBudget", ui.sessionBudgetMs)
             .put("intervalMs", ui.intervalMs)
             .put("intervalLeft", Parental.intervalLeftSec(nowElapsed))
+            // `unrestricted` is the settings page's own reading; `windowLeft` is how much of it is
+            // left, which is what tells a window from the old flag (2026-12-07).
             .put("unrestricted", ui.unrestrictedToday)
+            .put("windowLeft", Parental.windowLeftSec(nowElapsed))
             .put("blocked", Parental.blockedSec(nowWall))
             .put("limits", JSONObject()
                 // `daily` is Monday's, kept for the older scripts; `days` is the real setting.
@@ -123,14 +126,20 @@ object ParentalProbe {
         return state(context, nowElapsed, nowWall)
     }
 
-    /** What a lock screen button does once the password is in: `half`, `hour`, `two`, `lift`, `skip`. */
+    /**
+     * What a lock screen button does once the password is in. `watch30` / `watch60` / `evening` open
+     * a parent window (2026-12-07); `half` / `hour` / `two` still add to today's budget; `lift` is
+     * the old name for `evening`; `skip` ends the countdown.
+     */
     fun act(context: Context, action: String): String {
         Parental.init(context)
         when (action) {
+            "watch30" -> Parental.openParentWindow(30)
+            "watch60" -> Parental.openParentWindow(60)
+            "evening", "lift" -> Parental.liftDailyLimit()
             "half" -> Parental.extendDaily(30L * MINUTE_MS)
             "hour" -> Parental.extendDaily(60L * MINUTE_MS)
             "two" -> Parental.extendDaily(120L * MINUTE_MS)
-            "lift" -> Parental.liftDailyLimit()
             "skip" -> Parental.skipInterval()
             else -> return JSONObject().put("error", "no such action: $action").toString()
         }
@@ -204,10 +213,17 @@ object ParentalProbe {
         Parental.init(context)
         val j = runCatching { JSONObject(json ?: "") }.getOrNull()
             ?: return JSONObject().put("error", "not valid JSON").toString()
+        // `windowLeft` first; a state saved by an older build only has `unrestricted`, which then
+        // means the whole rest of the day (the only thing that flag could mean).
+        val windowLeft = j.optInt("windowLeft", 0).takeIf { it > 0 }
+            ?: if (j.optBoolean("unrestricted", false)) {
+                val now = System.currentTimeMillis()
+                ((ParentalStore.dayEndWall(now) - now) / 1000L).toInt()
+            } else 0
         Parental.restoreDay(
             dailyUsedMs = j.optLong("dailyUsed", 0L),
             dailyExtraMs = j.optLong("dailyExtra", 0L),
-            unrestricted = j.optBoolean("unrestricted", false),
+            windowLeftSec = windowLeft,
             sessionUsedMs = j.optLong("sessionUsed", 0L),
             state = WatchTimer.State.entries.firstOrNull { it.name == j.optString("state") } ?: WatchTimer.State.Normal,
             intervalLeftSec = j.optInt("intervalLeft", 0),

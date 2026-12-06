@@ -188,11 +188,21 @@ class ParentalStore(context: Context) {
         val dayBudgetMs: Long = 0L,
         val dailyUsedMs: Long = 0L,
         val dailyExtraMs: Long = 0L,
+        /**
+         * The pre-2026-12-07 Boolean, kept so a state written by an older build still reads and a
+         * printed state still hands back: true means "a window to the end of the day". Nothing new
+         * writes it — [unrestrictedUntilWallMs] is the truth — and both are filled on read so a
+         * round trip keeps its meaning.
+         */
         val unrestricted: Boolean = false,
         val sessionUsedMs: Long = 0L,
         val state: WatchTimer.State = WatchTimer.State.Normal,
         /** Wall-clock time the countdown ends, or 0 when none is running. */
         val intervalEndsWallMs: Long = 0L,
+        /** The settings change that pardoned this day (改额度不追溯); counted, just not locked. */
+        val dailyPardoned: Boolean = false,
+        /** Wall-clock time the parent window closes; 0 = none open (2026-12-07, was [unrestricted]). */
+        val unrestrictedUntilWallMs: Long = 0L,
     )
 
     /**
@@ -238,18 +248,22 @@ class ParentalStore(context: Context) {
     }
 
     /** Null until something has been written: the first start has no counters at all. */
-    fun progress(): Progress? {
+    fun progress(nowWall: Long = System.currentTimeMillis()): Progress? {
         val day = prefs.getString(KEY_DAY, null) ?: return null
         return Progress(
             day = day,
             dayBudgetMs = prefs.getLong(KEY_DAY_BUDGET, 0L),
             dailyUsedMs = prefs.getLong(KEY_DAILY_USED, 0L),
             dailyExtraMs = prefs.getLong(KEY_DAILY_EXTRA, 0L),
+            // A build before 2026-12-07 wrote only this Boolean. It is still read, and [Parental]
+            // reads it as what it always meant — a window to the end of the day; the deadline
+            // beside it wins when both are there.
             unrestricted = prefs.getBoolean(KEY_UNRESTRICTED, false),
             sessionUsedMs = prefs.getLong(KEY_SESSION_USED, 0L),
             state = WatchTimer.State.entries.firstOrNull { it.name == prefs.getString(KEY_STATE, null) }
                 ?: WatchTimer.State.Normal,
             intervalEndsWallMs = prefs.getLong(KEY_INTERVAL_ENDS, 0L),
+            unrestrictedUntilWallMs = prefs.getLong(KEY_UNRESTRICTED_UNTIL, 0L),
         )
     }
 
@@ -260,6 +274,7 @@ class ParentalStore(context: Context) {
             putLong(KEY_DAILY_USED, p.dailyUsedMs)
             putLong(KEY_DAILY_EXTRA, p.dailyExtraMs)
             putBoolean(KEY_UNRESTRICTED, p.unrestricted)
+            putLong(KEY_UNRESTRICTED_UNTIL, p.unrestrictedUntilWallMs)
             putLong(KEY_SESSION_USED, p.sessionUsedMs)
             putString(KEY_STATE, p.state.name)
             putLong(KEY_INTERVAL_ENDS, p.intervalEndsWallMs)
@@ -273,6 +288,7 @@ class ParentalStore(context: Context) {
             remove(KEY_DAILY_USED)
             remove(KEY_DAILY_EXTRA)
             remove(KEY_UNRESTRICTED)
+            remove(KEY_UNRESTRICTED_UNTIL)
             remove(KEY_SESSION_USED)
             remove(KEY_STATE)
             remove(KEY_INTERVAL_ENDS)
@@ -380,6 +396,7 @@ class ParentalStore(context: Context) {
         private const val KEY_DAILY_USED = "daily_used_ms"
         private const val KEY_DAILY_EXTRA = "daily_extra_ms"
         private const val KEY_UNRESTRICTED = "daily_unrestricted"
+        private const val KEY_UNRESTRICTED_UNTIL = "daily_unrestricted_until"
         private const val KEY_SESSION_USED = "session_used_ms"
         private const val KEY_STATE = "state"
         private const val KEY_INTERVAL_ENDS = "interval_ends_wall"
@@ -417,6 +434,18 @@ class ParentalStore(context: Context) {
         fun dayKey(millis: Long, zone: ZoneId = ZoneId.systemDefault()): String =
             Instant.ofEpochMilli(millis).atZone(zone).toLocalDateTime()
                 .minusHours(DAY_ROLLOVER_HOUR.toLong()).toLocalDate().toString()
+
+        /**
+         * When the accounting day containing [millis] ends: the next local 04:00, as wall-clock.
+         * Built from a local date and hours rather than by subtracting from an instant, so the
+         * half-year with daylight saving does not move the boundary (same reason as [dayKey]).
+         */
+        fun dayEndWall(millis: Long, zone: ZoneId = ZoneId.systemDefault()): Long {
+            val local = Instant.ofEpochMilli(millis).atZone(zone).toLocalDateTime()
+            val cutoff = local.toLocalDate().atStartOfDay().plusHours(DAY_ROLLOVER_HOUR.toLong())
+            val end = if (local < cutoff) cutoff else cutoff.plusDays(1)
+            return end.atZone(zone).toInstant().toEpochMilli()
+        }
 
         // ---- 严格模式 (docs/PARENTAL.md, 严格模式) ----
 

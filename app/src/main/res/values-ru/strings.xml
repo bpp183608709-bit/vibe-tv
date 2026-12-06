@@ -274,7 +274,7 @@
     <string name="parental_note_award">Сколько даёт решение задач. Если выключено, на экране блокировки остаётся только пароль.</string>
     <string name="parental_note_award_each">Минут за одну сданную группу. Стрелки — по 15 минут; 0 выключает.</string>
     <string name="parental_note_award_day">Сколько минут в день можно заработать ответами. Стрелки — по 15 минут; 0 выключает.</string>
-    <string name="parental_note_unlimited_today">Вкл.: сегодня дневного лимита нет. Выкл.: лимит снова действует сразу. Сбрасывается со сменой дня.</string>
+    <string name="parental_note_unlimited_today">Вкл.: до конца дня нет ни блокировки, ни отсчёта, ограничение сеанса тоже не действует. Выкл.: лимит снова действует сразу. На экране блокировки то же самое на 30 минут или час.</string>
     <string name="parental_week_mon">Пн</string>
     <string name="parental_week_tue">Вт</string>
     <string name="parental_week_wed">Ср</string>
@@ -310,9 +310,13 @@
     <string name="parental_lock_break_title">Пора отдохнуть</string>
     <string name="parental_lock_break_why">Просмотрено подряд *%1$s*; перерыв — *%2$s*.</string>
     <string name="parental_lock_left">До возможности снова смотреть</string>
-    <string name="parental_lock_extend_30">Добавить 30 минут</string>
-    <string name="parental_lock_extend_60">Добавить 1 час</string>
-    <string name="parental_lock_lift">Без ограничений до конца дня</string>
+    <string name="parental_lock_extend_30">Ребёнку 30 минут</string>
+    <string name="parental_lock_extend_60">Ребёнку 1 час</string>
+    <string name="parental_lock_lift">Смотреть до вечера</string>
+    <string name="parental_lock_watch_group">Моё время</string>
+    <string name="parental_lock_watch_30">Смотреть 30 минут</string>
+    <string name="parental_lock_watch_60">Смотреть 1 час</string>
+    <string name="parental_lock_add_group">Ребёнку</string>
     <string name="parental_lock_skip">Прервать перерыв</string>
     <string name="parental_lock_needs_pin">Пароль</string>
     <string name="parental_lock_foot">Родительский контроль · снимается тестом или паролем</string>

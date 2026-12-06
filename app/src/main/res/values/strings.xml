@@ -282,7 +282,7 @@
     <string name="parental_note_award">What answering questions is worth. Off, the lock screen offers only the password.</string>
     <string name="parental_note_award_each">Minutes added for one passed group. Left and right step 15 minutes; 0 turns it off.</string>
     <string name="parental_note_award_day">The most answering questions can add in one day. Left and right step 15 minutes; 0 turns it off.</string>
-    <string name="parental_note_unlimited_today">On: today carries no daily limit. Off: the limit applies again at once. Cleared when the day turns.</string>
+    <string name="parental_note_unlimited_today">On: no lock and no counting until the day turns, and the session limit rests too. Off: the limit applies again at once. The lock screen offers the same thing in 30 minutes or an hour.</string>
     <string name="parental_week_mon">Mon</string>
     <string name="parental_week_tue">Tue</string>
     <string name="parental_week_wed">Wed</string>
@@ -321,9 +321,13 @@
     <string name="parental_lock_break_title">Time for a Break</string>
     <string name="parental_lock_break_why">Watched *%1$s* in a row; this break is *%2$s*.</string>
     <string name="parental_lock_left">Until watching can start again</string>
-    <string name="parental_lock_extend_30">Add 30 Minutes</string>
-    <string name="parental_lock_extend_60">Add 1 Hour</string>
-    <string name="parental_lock_lift">No Limit for the Rest of Today</string>
+    <string name="parental_lock_extend_30">Give 30 Minutes</string>
+    <string name="parental_lock_extend_60">Give 1 Hour</string>
+    <string name="parental_lock_lift">Watch Until Tonight</string>
+    <string name="parental_lock_watch_group">My Time</string>
+    <string name="parental_lock_watch_30">Watch 30 Minutes</string>
+    <string name="parental_lock_watch_60">Watch 1 Hour</string>
+    <string name="parental_lock_add_group">For the Child</string>
     <string name="parental_lock_skip">End This Break</string>
     <string name="parental_lock_needs_pin">Password</string>
     <string name="parental_lock_foot">Parental controls · a quiz or the password lifts this screen</string>

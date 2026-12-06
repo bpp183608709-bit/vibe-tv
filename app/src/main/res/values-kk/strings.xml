@@ -274,7 +274,7 @@
     <string name="parental_note_award">Есеп шығару қанша уақыт береді. Өшірсе, құлыптау экранында тек құпиясөз қалады.</string>
     <string name="parental_note_award_each">Бір топ өткенге қосылатын минут. Бағыттауыштар — 15 минуттан; 0 өшіреді.</string>
     <string name="parental_note_award_day">Бір күнде жауап берумен жинауға болатын минут. Бағыттауыштар — 15 минуттан; 0 өшіреді.</string>
-    <string name="parental_note_unlimited_today">Қосулы: бүгін күндік шектеу жоқ. Өшірулі: шектеу бірден қайта әрекет етеді. Күн ауысқанда тазаланады.</string>
+    <string name="parental_note_unlimited_today">Қосулы: күн ауысқанша құлыптау да, есептеу де жоқ, сеанс шектеуі де тоқтайды. Өшірулі: шектеу бірден қайта күшіне енеді. Құлыптау экранында сол 30 минут немесе бір сағат түрінде бар.</string>
     <string name="parental_week_mon">Дс</string>
     <string name="parental_week_tue">Сс</string>
     <string name="parental_week_wed">Ср</string>
@@ -310,9 +310,13 @@
     <string name="parental_lock_break_title">Демалу уақыты</string>
     <string name="parental_lock_break_why">Қатарынан *%1$s* қаралды; үзіліс — *%2$s*.</string>
     <string name="parental_lock_left">Қайта көруге болатын уақытқа дейін</string>
-    <string name="parental_lock_extend_30">30 минут қосу</string>
-    <string name="parental_lock_extend_60">1 сағат қосу</string>
-    <string name="parental_lock_lift">Бүгінгі күннің соңына дейін шектеусіз</string>
+    <string name="parental_lock_extend_30">Балаға 30 минут</string>
+    <string name="parental_lock_extend_60">Балаға 1 сағат</string>
+    <string name="parental_lock_lift">Кешке дейін көру</string>
+    <string name="parental_lock_watch_group">Өз уақытым</string>
+    <string name="parental_lock_watch_30">30 минут көру</string>
+    <string name="parental_lock_watch_60">1 сағат көру</string>
+    <string name="parental_lock_add_group">Балаға</string>
     <string name="parental_lock_skip">Осы үзілісті аяқтау</string>
     <string name="parental_lock_needs_pin">Құпиясөз</string>
     <string name="parental_lock_foot">Ата-ана бақылауы · тест немесе құпиясөзбен ашылады</string>

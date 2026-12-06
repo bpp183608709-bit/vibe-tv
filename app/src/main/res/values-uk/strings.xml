@@ -274,7 +274,7 @@
     <string name="parental_note_award">Скільки дає розв\'язування задач. Якщо вимкнено, на екрані блокування лишається тільки пароль.</string>
     <string name="parental_note_award_each">Хвилин за одну складену групу. Стрілки — по 15 хвилин; 0 вимикає.</string>
     <string name="parental_note_award_day">Скільки хвилин на день можна заробити відповідями. Стрілки — по 15 хвилин; 0 вимикає.</string>
-    <string name="parental_note_unlimited_today">Увімк.: сьогодні денного ліміту немає. Вимк.: ліміт знову діє одразу. Скидається зі зміною дня.</string>
+    <string name="parental_note_unlimited_today">Увімк.: до кінця дня немає ні блокування, ні відліку, обмеження сеансу теж не діє. Вимк.: ліміт знову діє одразу. На екрані блокування те саме на 30 хвилин або годину.</string>
     <string name="parental_week_mon">Пн</string>
     <string name="parental_week_tue">Вт</string>
     <string name="parental_week_wed">Ср</string>
@@ -310,9 +310,13 @@
     <string name="parental_lock_break_title">Час відпочити</string>
     <string name="parental_lock_break_why">Переглянуто поспіль *%1$s*; перерва — *%2$s*.</string>
     <string name="parental_lock_left">До можливості знову дивитися</string>
-    <string name="parental_lock_extend_30">Додати 30 хвилин</string>
-    <string name="parental_lock_extend_60">Додати 1 годину</string>
-    <string name="parental_lock_lift">Без обмежень до кінця дня</string>
+    <string name="parental_lock_extend_30">Дитині 30 хвилин</string>
+    <string name="parental_lock_extend_60">Дитині 1 годину</string>
+    <string name="parental_lock_lift">Дивитися до вечора</string>
+    <string name="parental_lock_watch_group">Мій час</string>
+    <string name="parental_lock_watch_30">Дивитися 30 хвилин</string>
+    <string name="parental_lock_watch_60">Дивитися 1 годину</string>
+    <string name="parental_lock_add_group">Дитині</string>
     <string name="parental_lock_skip">Перервати перерву</string>
     <string name="parental_lock_needs_pin">Пароль</string>
     <string name="parental_lock_foot">Батьківський контроль · знімається тестом або паролем</string>

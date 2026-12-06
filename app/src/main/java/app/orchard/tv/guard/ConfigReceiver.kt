@@ -105,9 +105,11 @@ class ConfigReceiver : BroadcastReceiver() {
         //                                       keeps its value, and today's counters follow at once)
         // ... --ei parental_watch_min 2        (count N minutes as if a video had played — the clock,
         //                                       without a player or a quarter of an hour of waiting)
-        // ... --es parental_action half|hour|two|lift|skip
+        // ... --es parental_action watch30|watch60|evening|half|hour|two|lift|skip
         //                                      (what a lock screen button does once the password is
-        //                                       in; the password itself is a real entry, and the
+        //                                       in; the first three open a parent window, the next
+        //                                       three still add to today, `lift` is `evening`'s old
+        //                                       name. The password itself is a real entry, and the
         //                                       keypad is untouched here)
         // ... --ez parental_reset true         (today's counters to zero and the lock gone, limits and
         //                                       password kept; also clears the five-wrong wait)
