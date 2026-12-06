@@ -65,7 +65,15 @@ SESSION_MAX_AGE_S = 365 * 24 * 3600
 #: television counts a different limit on a Friday than on a Tuesday. `daily_minutes` stays as
 #: Monday's value — older televisions and the acceptance script read that one, and it is kept equal
 #: to the first entry here so the two can never disagree.
-CONFIG_KEYS = ("daily_minutes", "session_minutes", "interval_minutes", "daily_by_weekday")
+CONFIG_KEYS = (
+    "daily_minutes",
+    "session_minutes",
+    "interval_minutes",
+    "daily_by_weekday",
+    # 答题加时 (2026-12-07): what one passed group is worth, and the most a day may pay out.
+    "quiz_award_minutes",
+    "quiz_award_daily_minutes",
+)
 
 #: Seven whole days of it.
 WEEK_DAYS = 7
@@ -76,6 +84,8 @@ CONFIG_RANGE = {
     "daily_minutes": (0, 12 * 60),      # 0 = no limit
     "session_minutes": (0, 60),         # 0 = no limit
     "interval_minutes": (10, 60),       # never 0: with no session limit nothing could follow it
+    "quiz_award_minutes": (0, 60),      # per passed group; 0 = answering questions earns nothing
+    "quiz_award_daily_minutes": (0, 180),  # the day's ceiling; 0 = off
 }
 
 #: The seven daily budgets a device starts from: Monday to Thursday unlimited, Friday to Sunday an
@@ -89,6 +99,8 @@ DEFAULT_CONFIG = {
     "daily_by_weekday": list(DEFAULT_DAILY_BY_WEEKDAY),
     "session_minutes": 30,
     "interval_minutes": 20,
+    "quiz_award_minutes": 30,
+    "quiz_award_daily_minutes": 90,
 }
 
 #: What "weak" means on this page. Same predicate the picker uses (`mix.assess`): enough samples to be

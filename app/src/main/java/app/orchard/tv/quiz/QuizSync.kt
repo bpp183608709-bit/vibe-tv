@@ -123,6 +123,11 @@ object QuizSync {
             sessionMinutes = remote.sessionMinutes,
             intervalMinutes = remote.intervalMinutes,
             dailyByWeekday = days,
+            // A server older than 2026-12-07 sends neither, and -1 means "did not send": the values
+            // on the television stay rather than being reset to the defaults behind the parent.
+            quizAwardMinutes = if (remote.quizAwardMinutes >= 0) remote.quizAwardMinutes else base.quizAwardMinutes,
+            quizAwardDailyMinutes =
+                if (remote.quizAwardDailyMinutes >= 0) remote.quizAwardDailyMinutes else base.quizAwardDailyMinutes,
         ).clamped()
         main.post {
             // Applied here, on the main thread, because the timer is driven by the one-second tick.
@@ -134,7 +139,8 @@ object QuizSync {
         DiagLog.i(
             "quiz: config v${remote.version} applied " +
                 "days=${next.dailyByWeekday.joinToString(",")} " +
-                "session=${next.sessionMinutes} interval=${next.intervalMinutes}",
+                "session=${next.sessionMinutes} interval=${next.intervalMinutes} " +
+                "award=${next.quizAwardMinutes}/${next.quizAwardDailyMinutes}",
         )
     }
 

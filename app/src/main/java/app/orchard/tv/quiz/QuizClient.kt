@@ -193,6 +193,9 @@ object QuizClient {
          * story: Monday's, from before the week was separate.
          */
         val dailyByWeekday: List<Int>? = null,
+        /** 答题加时; -1 when the server does not send it (a build older than 2026-12-07). */
+        val quizAwardMinutes: Int = -1,
+        val quizAwardDailyMinutes: Int = -1,
     )
 
     /** What `/v1/heartbeat` answered: the counter the server kept, whether a phone is still bound,
@@ -243,6 +246,8 @@ object QuizClient {
             dailyByWeekday = config.optJSONArray("daily_by_weekday")?.let { array ->
                 (0 until ParentalStore.WEEK_DAYS).map { array.optInt(it, -1) }
             }?.takeIf { days -> days.all { it >= 0 } },
+            quizAwardMinutes = config.optInt("quiz_award_minutes", -1),
+            quizAwardDailyMinutes = config.optInt("quiz_award_daily_minutes", -1),
         )
     }
 
@@ -278,6 +283,8 @@ object QuizClient {
                     put("daily_by_weekday", JSONArray(limits.dailyByWeekday))
                     put("session_minutes", limits.sessionMinutes)
                     put("interval_minutes", limits.intervalMinutes)
+                    put("quiz_award_minutes", limits.quizAwardMinutes)
+                    put("quiz_award_daily_minutes", limits.quizAwardDailyMinutes)
                 },
             )
         }

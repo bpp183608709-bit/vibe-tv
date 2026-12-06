@@ -74,19 +74,55 @@ def is_cooldown_active(row: dict, now_ms: int) -> int:
     return max(0, int(remaining.total_seconds()))
 
 
-def quota_state(row: dict) -> dict:
+def award_groups(award_ms: int, max_award_ms: int) -> int:
+    """How many passed groups the day's ceiling actually pays for.
+
+    Three groups is the hard cap (`MAX_SUCCESS_PER_DAY`); the settings can make it smaller by
+    lowering the ceiling or raising what a group is worth — 15 minutes a group against a 30-minute
+    ceiling buys two, not three. Nothing here decides the *award*; it decides whether a group may
+    start at all, which is what keeps the child from answering five questions for nothing.
+    """
+    if award_ms <= 0 or max_award_ms <= 0:
+        return 0
+    return min(MAX_SUCCESS_PER_DAY, max_award_ms // award_ms)
+
+
+def award_policy(config: dict | None = None) -> dict:
+    """The two settings that say what answering questions is worth (docs/PARENTAL.md, 答题加时).
+
+    They live in the device's config next to the daily budget, so the phone and the television can
+    change them; absent, the household's original numbers apply. 0 for either means the whole
+    exchange is off — the lock screen then offers only the password.
+    """
+    config = config or {}
+    award = int(config.get("quiz_award_minutes", AWARD_MS // 60_000) or 0)
+    per_day = int(config.get("quiz_award_daily_minutes", MAX_AWARD_MS_PER_DAY // 60_000) or 0)
+    award_ms = max(0, award) * 60_000
+    max_award_ms = max(0, per_day) * 60_000
+    return {
+        "award_ms": award_ms,
+        "max_award_ms": max_award_ms,
+        "max_success": award_groups(award_ms, max_award_ms),
+    }
+
+
+def quota_state(row: dict, policy: dict | None = None) -> dict:
     """What is left today, in the shape both the API and the lock screen want."""
+    policy = policy or award_policy()
+    award_ms = int(policy["award_ms"])
+    max_award_ms = int(policy["max_award_ms"])
+    max_success = int(policy["max_success"])
     success = int(row.get("success_count") or 0)
     awarded = int(row.get("awarded_ms") or 0)
     attempts = int(row.get("attempt_count") or 0)
     return {
         "success_count": success,
-        "max_success": MAX_SUCCESS_PER_DAY,
+        "max_success": max_success,
         "awarded_ms": awarded,
-        "max_award_ms": MAX_AWARD_MS_PER_DAY,
+        "max_award_ms": max_award_ms,
         "attempt_count": attempts,
         "max_attempts": MAX_ATTEMPTS_PER_DAY,
-        "award_available": success < MAX_SUCCESS_PER_DAY and awarded + AWARD_MS <= MAX_AWARD_MS_PER_DAY,
+        "award_available": award_ms > 0 and success < max_success and awarded + award_ms <= max_award_ms,
         "attempts_left": max(0, MAX_ATTEMPTS_PER_DAY - attempts),
     }
 
@@ -148,6 +184,14 @@ def _selfcheck() -> None:
     assert quota_state(row)["award_available"] is False
     row = {"success_count": 2, "awarded_ms": 60 * 60_000, "attempt_count": 2}
     assert quota_state(row)["award_available"] is True
+    # The settings decide how much a group is worth and how many the day pays for.
+    assert award_policy({})["award_ms"] == AWARD_MS
+    assert award_policy({})["max_success"] == 3
+    tight = award_policy({"quiz_award_minutes": 45, "quiz_award_daily_minutes": 90})
+    assert tight["max_success"] == 2
+    off = award_policy({"quiz_award_minutes": 0})
+    assert off["max_success"] == 0
+    assert quota_state({"success_count": 0}, off)["award_available"] is False
     assert is_cooldown_active({"cooldown_until": None}, 0) == 0
     assert target_difficulty({"fail_count": 3}) == 1
     assert target_difficulty({"fail_count": 2}) == 2

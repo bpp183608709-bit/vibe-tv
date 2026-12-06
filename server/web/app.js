@@ -97,6 +97,11 @@ const TEXTS = {
       unlimited: '不限', minutes: '{n} 分钟', hours: '{h} 小时', hoursMinutes: '{h} 小时 {m} 分钟',
       saved: '已保存', delay: '电视开着的话，五分钟内会应用。',
       noteDaily: '设成「不限」就是这一天不封顶。',
+      award: '答题加时',
+      awardEach: '每次奖励',
+      awardDay: '每天最多',
+      noteAwardEach: '通过一组题加多少分钟，0 就是关闭答题换时长。',
+      noteAwardDay: '一天里答题最多能加多少分钟，0 就是关闭。',
       days: ['周一', '周二', '周三', '周四', '周五', '周六', '周日'],
       noteSession: '单次时长设成「不限」时，间隔不会触发。',
       noteInterval: '看满单次时长后要休息多久。',
@@ -247,6 +252,11 @@ const TEXTS = {
       unlimited: 'No limit', minutes: '{n} min', hours: '{h} h', hoursMinutes: '{h} h {m} min',
       saved: 'Saved', delay: 'Applies within five minutes while the TV is on.',
       noteDaily: 'No limit means the day is not capped.',
+      award: 'Quiz time',
+      awardEach: 'Each group',
+      awardDay: 'Most a day',
+      noteAwardEach: 'Minutes added for one passed group. 0 turns the exchange off.',
+      noteAwardDay: 'The most answering questions can add in a day. 0 turns it off.',
       days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
       noteSession: 'With no session limit the break never triggers.',
       noteInterval: 'How long the break lasts after a session.',
@@ -398,6 +408,11 @@ const TEXTS = {
       unlimited: 'Без ограничений', minutes: '{n} мин', hours: '{h} ч', hoursMinutes: '{h} ч {m} мин',
       saved: 'Сохранено', delay: 'Применится в течение пяти минут, если телевизор включён.',
       noteDaily: '«Без ограничений» — день не ограничен.',
+      award: 'Время за тест',
+      awardEach: 'За группу',
+      awardDay: 'В день не более',
+      noteAwardEach: 'Минут за одну сданную группу. 0 выключает обмен.',
+      noteAwardDay: 'Сколько минут в день можно заработать ответами. 0 выключает.',
       days: ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'],
       noteSession: 'Если сеанс без ограничения, перерыв не наступит.',
       noteInterval: 'Сколько длится перерыв после сеанса.',
@@ -501,6 +516,11 @@ const TEXTS = {
       unlimited: 'Без обмежень', minutes: '{n} хв', hours: '{h} год', hoursMinutes: '{h} год {m} хв',
       saved: 'Збережено', delay: 'Застосується протягом п’яти хвилин, якщо телевізор увімкнений.',
       noteDaily: '«Без обмежень» — день не обмежений.',
+      award: 'Час за тест',
+      awardEach: 'За групу',
+      awardDay: 'На день не більше',
+      noteAwardEach: 'Хвилин за одну складену групу. 0 вимикає обмін.',
+      noteAwardDay: 'Скільки хвилин на день можна заробити відповідями. 0 вимикає.',
       days: ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'],
       noteSession: 'Якщо сеанс без обмеження, перерва не настане.',
       noteInterval: 'Скільки триває перерва після сеансу.',
@@ -604,6 +624,11 @@ const TEXTS = {
       unlimited: 'Шектеусіз', minutes: '{n} мин', hours: '{h} сағ', hoursMinutes: '{h} сағ {m} мин',
       saved: 'Сақталды', delay: 'Теледидар қосулы болса, бес минут ішінде қолданылады.',
       noteDaily: '«Шектеусіз» — күн шектелмейді.',
+      award: 'Тест уақыты',
+      awardEach: 'Бір топ үшін',
+      awardDay: 'Күніне ең көбі',
+      noteAwardEach: 'Бір топ өткенге қосылатын минут. 0 айырбасты өшіреді.',
+      noteAwardDay: 'Бір күнде жауап берумен жинауға болатын минут. 0 өшіреді.',
       days: ['Дс', 'Сс', 'Ср', 'Бс', 'Жм', 'Сн', 'Жс'],
       noteSession: 'Сеанс шектеусіз болса, үзіліс басталмайды.',
       noteInterval: 'Сеанстан кейінгі үзіліс қаншаға созылады.',
@@ -1374,6 +1399,9 @@ const MAX = { daily_minutes: 720, session_minutes: 60, interval_minutes: 60 };
 // case beyond the key names.
 const DAY_KEYS = ['day0', 'day1', 'day2', 'day3', 'day4', 'day5', 'day6'];
 DAY_KEYS.forEach(key => { STEP[key] = 15; MIN[key] = 0; MAX[key] = 720; });
+// 答题加时: 15-minute stops, 0 = off. An hour a group and three hours a day are the ceilings.
+STEP.quiz_award_minutes = 15; MIN.quiz_award_minutes = 0; MAX.quiz_award_minutes = 60;
+STEP.quiz_award_daily_minutes = 15; MIN.quiz_award_daily_minutes = 0; MAX.quiz_award_daily_minutes = 180;
 
 /** The server's seven values, with an older config's single daily value spread over them. */
 function weekOf(config) {
@@ -1386,7 +1414,13 @@ function weekOf(config) {
 /** What the steppers edit: the three numbers, with the week flattened into day0..day6. */
 function draftOf(config) {
   const week = weekOf(config);
-  const out = { session_minutes: config.session_minutes, interval_minutes: config.interval_minutes };
+  const out = {
+    session_minutes: config.session_minutes,
+    interval_minutes: config.interval_minutes,
+    // 答题加时 (2026-12-07): what a passed group is worth and the day's ceiling.
+    quiz_award_minutes: config.quiz_award_minutes ?? 30,
+    quiz_award_daily_minutes: config.quiz_award_daily_minutes ?? 90,
+  };
   DAY_KEYS.forEach((key, i) => { out[key] = week[i]; });
   return out;
 }
@@ -1399,6 +1433,8 @@ function configOf(draft) {
     daily_minutes: week[0],
     session_minutes: Number(draft.session_minutes),
     interval_minutes: Number(draft.interval_minutes),
+    quiz_award_minutes: Number(draft.quiz_award_minutes) || 0,
+    quiz_award_daily_minutes: Number(draft.quiz_award_daily_minutes) || 0,
   };
 }
 
@@ -1441,6 +1477,10 @@ function renderSettings(config) {
     <div class="card"><div class="kv">
       ${row('session_minutes', s.session, s.noteSession)}
       ${row('interval_minutes', s.interval, s.noteInterval)}
+    </div></div>
+    <div class="card"><h2>${esc(s.award)}</h2><div class="kv">
+      ${row('quiz_award_minutes', s.awardEach, s.noteAwardEach)}
+      ${row('quiz_award_daily_minutes', s.awardDay, s.noteAwardDay)}
     </div></div>
     <p class="footer-note">${esc(s.delay)}</p>
     <div class="card"><div class="kv">

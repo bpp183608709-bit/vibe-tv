@@ -270,6 +270,7 @@ def grade_session(
     answers: list[dict],
     now_ms: int,
     signer,
+    policy: dict | None = None,
 ) -> dict:
     session = _load_session(db, session_id)
     if session["device_id"] != device_id:
@@ -369,7 +370,8 @@ def grade_session(
                 "SELECT * FROM daily_state WHERE device_id = ? AND day_key = ?",
                 (device_id, session["day_key"]),
             )
-        quota = limits.quota_state(daily)
+        policy = policy or limits.award_policy()
+        quota = limits.quota_state(daily, policy)
 
         for qid, chosen, correct, flagged in graded:
             cur.execute(
@@ -396,7 +398,7 @@ def grade_session(
             )
 
         if passed and quota["award_available"]:
-            award_ms = limits.AWARD_MS
+            award_ms = int(policy["award_ms"])
             new_ticket = ticket.new_ticket(device_id, session["day_key"], award_ms, now_ms=now_ms)
             ticket_row = {
                 "jti": new_ticket.jti,

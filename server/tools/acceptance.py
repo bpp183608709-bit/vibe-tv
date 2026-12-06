@@ -1351,6 +1351,32 @@ def main(argv: list[str] | None = None) -> int:
         probe.close()
         check("both ends' writes are in the audit", sources == ["h5", "h5", "tv"], str(sources))
 
+        # ---- 答题加时: what a passed group is worth, and what the day pays for ----
+        status, body = phone.call("PUT", f"/v1/h5/config?device_id={bound}",
+                                  {"config": {"quiz_award_minutes": 15, "quiz_award_daily_minutes": 45}})
+        check("the award is a setting like any other",
+              status == 200 and body["config"]["quiz_award_minutes"] == 15
+              and body["config"]["quiz_award_daily_minutes"] == 45, f"{status} {body}")
+
+        status, body = phone.call("GET", f"/v1/h5/config?device_id={bound}")
+        check("and it comes back with the rest",
+              body["config"]["quiz_award_minutes"] == 15 and body["config"]["quiz_award_daily_minutes"] == 45,
+              str(body["config"]))
+
+        status, body = phone.call("PUT", f"/v1/h5/config?device_id={bound}",
+                                  {"config": {"quiz_award_minutes": 120}})
+        check("an hour and a half for one group is refused",
+              status == 400 and body["error"] == "bad-config", f"{status} {body}")
+
+        status, body = phone.call("PUT", f"/v1/h5/config?device_id={bound}",
+                                  {"config": {"quiz_award_minutes": 0}})
+        check("zero minutes turns the exchange off", status == 200 and body["config"]["quiz_award_minutes"] == 0,
+              f"{status} {body}")
+
+        status, body = http("GET", f"/v1/quota?device_id={bound}&day_key={DAY}")
+        check("and the day then offers nothing to earn",
+              body["award_available"] is False and body["max_success"] == 0, str(body))
+
         # ---- what the parent reads ----
         status, body = phone.call("GET", f"/v1/h5/summary?day_key={DAY}&device_id={bound}")
         check("the phone sees the viewing time the television reported",

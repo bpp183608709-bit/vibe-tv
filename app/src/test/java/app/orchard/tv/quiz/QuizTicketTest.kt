@@ -108,9 +108,12 @@ class QuizTicketTest {
     }
 
     @Test
-    fun theAwardIsTheOnlyNumberTheServerMaySign() {
-        // 35 minutes: a server that tried to hand out more is not one this build trusts.
-        refused(QuizTicket.Refusal.BAD_AWARD) { verify(issue(claims(ms = 35 * 60_000L))) }
+    fun theAwardMustFitWhatASettingsPageCanSet() {
+        // 35 minutes is a legal 答题加时 setting since 2026-12-07: the ticket carries the claim, and
+        // the signature — not a constant in this file — is what makes it trustworthy.
+        assertEquals(35 * 60_000L, verify(issue(claims(ms = 35 * 60_000L))).ms)
+        // More than an hour per group, or nothing at all, is not a group of five questions.
+        refused(QuizTicket.Refusal.BAD_AWARD) { verify(issue(claims(ms = 61 * 60_000L))) }
         refused(QuizTicket.Refusal.BAD_AWARD) { verify(issue(claims(ms = 0L))) }
     }
 

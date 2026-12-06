@@ -39,8 +39,15 @@ object QuizTicket {
 
     const val PAYLOAD_VERSION = 1
 
-    /** Thirty minutes, and nothing else: the same allow-list the server signs against (B2/B3). */
+    /** Thirty minutes: what a group was worth before the household could set it (B3). */
     const val AWARD_MS = 30 * 60_000L
+
+    /**
+     * The most one group may be worth once 答题加时 is a setting (2026-12-07). What the ticket claims
+     * is what the server signed, so the claim is read rather than compared against a constant; this
+     * is the ceiling that stops a ticket claiming a day's worth from one group.
+     */
+    const val MAX_AWARD_MS = 60 * 60_000L
 
     /** Clock difference tolerated between the TV and the server, for the `iat` check. */
     const val CLOCK_SKEW_MS = 5 * 60_000L
@@ -107,7 +114,8 @@ object QuizTicket {
         // both signatures happen to check out.
         if (claims.optString("alg") != alg) throw Refused(Refusal.BAD_ALG)
 
-        if (claims.optLong("ms", -1L) != AWARD_MS) throw Refused(Refusal.BAD_AWARD)
+        val award = claims.optLong("ms", -1L)
+        if (award <= 0L || award > MAX_AWARD_MS) throw Refused(Refusal.BAD_AWARD)
         if (claims.optString("did") != deviceId) throw Refused(Refusal.WRONG_DEVICE)
         if (claims.optString("day") != dayKey) throw Refused(Refusal.WRONG_DAY)
 
@@ -121,7 +129,7 @@ object QuizTicket {
         if (jti.isEmpty()) throw Refused(Refusal.BAD_JTI)
         if (jti in spentJti) throw Refused(Refusal.SPENT)
 
-        return Ticket(jti = jti, did = claims.getString("did"), day = claims.getString("day"), ms = AWARD_MS, iat = iat, exp = exp)
+        return Ticket(jti = jti, did = claims.getString("did"), day = claims.getString("day"), ms = award, iat = iat, exp = exp)
     }
 
     /**

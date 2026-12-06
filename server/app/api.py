@@ -285,12 +285,16 @@ class Api:
             "bound": False,
         }
 
+    def award_policy(self, device_id: str) -> dict:
+        """What this television's household has made answering questions worth (答题加时)."""
+        return limits.award_policy(self.h5.config_of(device_id)["config"])
+
     def quota(self, query: dict, now_ms: int) -> dict:
         device_id = query.get("device_id") or ""
         self._device(device_id)
         day_key = limits.validate_day_key(query.get("day_key") or limits.to_iso(now_ms)[:10])
         row = limits.get_or_create_daily(self.db, device_id, day_key, now_ms)
-        state = limits.quota_state(row)
+        state = limits.quota_state(row, self.award_policy(device_id))
         state["cooldown_seconds"] = limits.is_cooldown_active(row, now_ms)
         state["day_key"] = day_key
         return state
@@ -340,7 +344,7 @@ class Api:
         day_key = limits.validate_day_key(body.get("day_key") or limits.to_iso(now_ms)[:10])
 
         row = limits.get_or_create_daily(self.db, device_id, day_key, now_ms)
-        state = limits.quota_state(row)
+        state = limits.quota_state(row, self.award_policy(device_id))
 
         cooldown = limits.is_cooldown_active(row, now_ms)
         if cooldown:
@@ -411,6 +415,7 @@ class Api:
             answers=answers,
             now_ms=now_ms,
             signer=self.signer,
+            policy=self.award_policy(device_id),
         )
 
 
