@@ -272,6 +272,16 @@
     <string name="parental_daily_today">今天 %1$s</string>
     <string name="parental_today">今天</string>
     <string name="parental_note_days">周一到周日可以分别设置，今天按今天那天的额度计。左右调值，上下（或 OK）在时/分之间切换。</string>
+    <string name="parental_unlimited_today">今日不限</string>
+    <string name="parental_award">答题加时</string>
+    <string name="parental_award_value">每次 %1$d 分钟 · 每天 %2$d 分钟</string>
+    <string name="parental_award_note">答对题可以换观看时长，五题一组，答对四题算通过。设为 0 分钟就是关闭这个换法。</string>
+    <string name="parental_award_each">每次奖励</string>
+    <string name="parental_award_day">每天最多</string>
+    <string name="parental_note_award">答题能换多少时长。关掉以后，锁屏只剩密码一条路。</string>
+    <string name="parental_note_award_each">通过一组加多少分钟。左右每次 15 分钟，调到 0 就是关闭。</string>
+    <string name="parental_note_award_day">一天里答题最多能加多少分钟。左右每次 15 分钟，调到 0 就是关闭。</string>
+    <string name="parental_note_unlimited_today">打开：今天不再按每日额度锁屏。关掉：立刻按额度判。跨日自动关闭。</string>
     <string name="parental_week_mon">周一</string>
     <string name="parental_week_tue">周二</string>
     <string name="parental_week_wed">周三</string>
@@ -306,6 +316,7 @@
     <string name="parental_lock_tag_break">休息时间</string>
     <string name="parental_lock_daily_title">今天的观看时间用完了</string>
     <string name="parental_lock_daily_why">今天已看 *%1$s*，上限 *%2$s*。</string>
+    <string name="parental_lock_daily_over">今天已看 *%1$s*，已经超过今天的额度（*%2$s*）。</string>
     <string name="parental_lock_break_title">该休息一下了</string>
     <string name="parental_lock_break_why">已经连续看了 *%1$s*，这次休息 *%2$s*。</string>
     <string name="parental_lock_left">距离可以继续看</string>
@@ -322,7 +333,7 @@
     <string name="parental_clock_hours">%1$d:%2$02d</string>
 
     <!-- 做题换时长（docs/PARENTAL.md 做题换时长）。锁屏页第一项动作，不需要密码。 -->
-    <string name="parental_lock_quiz">去做题，换 30 分钟</string>
+    <string name="parental_lock_quiz">去做题，换 %1$d 分钟</string>
     <string name="parental_lock_quiz_hint">不用密码</string>
     <string name="parental_lock_portal">家长入口</string>
     <string name="parental_lock_portal_title">家长操作</string>

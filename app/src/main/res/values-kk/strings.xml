@@ -265,6 +265,16 @@
     <string name="parental_daily_today">Бүгін %1$s</string>
     <string name="parental_today">бүгін</string>
     <string name="parental_note_days">Әр апта күнінің өз шегі бар; бүгін бүгінгі шек бойынша есептеледі. Солға және оңға бағыттауыштар мәнді қояды; жоғары және төмен немесе OK сағат пен минутты ауыстырады.</string>
+    <string name="parental_unlimited_today">Бүгін шектеусіз</string>
+    <string name="parental_award">Тест уақыты</string>
+    <string name="parental_award_value">бір рет %1$d мин · күніне %2$d мин</string>
+    <string name="parental_award_note">Дұрыс жауаптар көру уақытын береді. Топта бес сұрақ, төртеуі дұрыс болса өтеді. 0 минут — айырбас өшірулі.</string>
+    <string name="parental_award_each">Бір топ үшін</string>
+    <string name="parental_award_day">Күніне ең көбі</string>
+    <string name="parental_note_award">Есеп шығару қанша уақыт береді. Өшірсе, құлыптау экранында тек құпиясөз қалады.</string>
+    <string name="parental_note_award_each">Бір топ өткенге қосылатын минут. Бағыттауыштар — 15 минуттан; 0 өшіреді.</string>
+    <string name="parental_note_award_day">Бір күнде жауап берумен жинауға болатын минут. Бағыттауыштар — 15 минуттан; 0 өшіреді.</string>
+    <string name="parental_note_unlimited_today">Қосулы: бүгін күндік шектеу жоқ. Өшірулі: шектеу бірден қайта әрекет етеді. Күн ауысқанда тазаланады.</string>
     <string name="parental_week_mon">Дс</string>
     <string name="parental_week_tue">Сс</string>
     <string name="parental_week_wed">Ср</string>
@@ -296,6 +306,7 @@
     <string name="parental_lock_tag_break">Үзіліс уақыты</string>
     <string name="parental_lock_daily_title">Бүгінгі қаралым бітті</string>
     <string name="parental_lock_daily_why">Бүгін *%1$s* қаралды, *%2$s* ішінен.</string>
+    <string name="parental_lock_daily_over">Бүгін *%1$s* көрілді — бүгінгі шектеуден (*%2$s*) асып кетті.</string>
     <string name="parental_lock_break_title">Демалу уақыты</string>
     <string name="parental_lock_break_why">Қатарынан *%1$s* қаралды; үзіліс — *%2$s*.</string>
     <string name="parental_lock_left">Қайта көруге болатын уақытқа дейін</string>
@@ -312,7 +323,7 @@
     <string name="parental_clock_hours">%1$d:%2$02d</string>
 
     <!-- Уақытқа тест (docs/PARENTAL.md, 做题换时长). -->
-    <string name="parental_lock_quiz">30 минутқа тест тапсыру</string>
+    <string name="parental_lock_quiz">%1$d минутқа тест тапсыру</string>
     <string name="parental_lock_quiz_hint">Құпиясөзсіз</string>
     <string name="parental_lock_portal">Ата-ана кіруі</string>
     <string name="parental_lock_portal_title">Ата-ана әрекеттері</string>

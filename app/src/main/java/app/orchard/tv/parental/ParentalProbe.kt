@@ -67,6 +67,13 @@ object ParentalProbe {
             .toString()
     }
 
+    /** 今日不限 as the settings page's switch: on pardons the day, off locks it again at once. */
+    fun unrestricted(context: Context, on: Boolean): String {
+        Parental.init(context)
+        Parental.setDailyUnrestricted(on)
+        return state(context)
+    }
+
     /**
      * The three settings, as `{"daily":2,"session":0,"interval":10}`; a key left out keeps its value.
      * Applies to today's counters at once, exactly as the settings page does.

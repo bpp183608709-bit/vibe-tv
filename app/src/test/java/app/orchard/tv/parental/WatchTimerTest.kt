@@ -44,6 +44,65 @@ class WatchTimerTest {
     }
 
     @Test
+    fun aBudgetLoweredBelowWhatWasWatchedDoesNotLock() {
+        // 6 hours watched under no limit, then the parent sets an hour: the evening is not locked
+        // for time that was watched under the old number (2026-12-07).
+        configure(dailyMin = 0)
+        play(360)
+        timer.configure(mins(60), 0, mins(10), now, pardonIfSpent = true)
+        assertEquals(State.Normal, timer.state)
+        assertTrue(timer.dailyUnrestricted)
+    }
+
+    @Test
+    fun aBudgetRaisedAboveWhatWasWatchedAppliesAtOnce() {
+        configure(dailyMin = 30)
+        play(20)
+        timer.configure(mins(60), 0, mins(10), now)
+        assertEquals(State.Normal, timer.state)
+        assertTrue(!timer.dailyUnrestricted)
+    }
+
+    @Test
+    fun theDaysOwnFlagSurvivesASettingsWrite() {
+        // 今日不限 is about the day, not about the settings: re-applying the same numbers (a restart,
+        // a pull from the server) must not turn it back into a lock behind the parent.
+        configure(dailyMin = 30)
+        play(30)
+        assertEquals(State.DailyLimit, timer.state)
+        timer.liftDailyLimit(now)
+        assertEquals(State.Normal, timer.state)
+        timer.configure(mins(30), 0, mins(10), now)
+        assertEquals(State.Normal, timer.state)
+        assertTrue(timer.dailyUnrestricted)
+    }
+
+    @Test
+    fun theSwitchTakesTheLimitBack() {
+        configure(dailyMin = 0)
+        play(60)
+        // An hour watched, then an hour a day: the day is pardoned, not locked.
+        timer.configure(mins(30), 0, mins(10), now, pardonIfSpent = true)
+        assertEquals(State.Normal, timer.state)
+        assertTrue(timer.dailyUnrestricted)
+        timer.setDailyUnrestricted(false, now)
+        assertEquals(State.DailyLimit, timer.state)
+        timer.setDailyUnrestricted(true, now)
+        assertEquals(State.Normal, timer.state)
+    }
+
+    @Test
+    fun aLockAlreadyUpIsNotPardonedByALowerBudget() {
+        configure(dailyMin = 30)
+        play(30)
+        assertEquals(State.DailyLimit, timer.state)
+        // Lowering the budget while the screen is locked keeps it locked: the pardon is for a day
+        // that was never asked to stop, not a way around a lock that is already up.
+        timer.configure(mins(20), 0, mins(10), now)
+        assertEquals(State.DailyLimit, timer.state)
+    }
+
+    @Test
     fun dailyBudgetAloneLocksTheDay() {
         configure(dailyMin = 120)
         play(119)
@@ -85,14 +144,16 @@ class WatchTimerTest {
     }
 
     @Test
-    fun aCountdownIsCutShortWhenTheDayRunsOut() {
+    fun aCountdownKeepsRunningWhenTheBudgetIsLoweredUnderIt() {
         configure(dailyMin = 30, sessionMin = 10)
         play(10)
         assertEquals(State.Interval, timer.state)
-        // The settings page lowers the daily budget under what is already used.
-        timer.configure(mins(5), mins(10), mins(10), now)
-        assertEquals(State.DailyLimit, timer.state)
-        assertEquals(0L, timer.intervalEndsAt)
+        // The settings page lowers the daily budget under what has already been watched. Since
+        // 2026-12-07 that pardons the day instead of turning the countdown into a daily lock: the
+        // limit that is running here is the session one, and it was not changed.
+        timer.configure(mins(5), mins(10), mins(10), now, pardonIfSpent = true)
+        assertEquals(State.Interval, timer.state)
+        assertTrue(timer.dailyUnrestricted)
     }
 
     @Test

@@ -228,7 +228,7 @@ private fun BoxScope.LockBody(
             Reveal(3) {
                 BasicText(
                     emphasised(
-                        stringResource(R.string.parental_lock_daily_why, durationText(ui.dailyUsedMs), durationText(ui.dailyBudgetMs)),
+                        dailyWhy(ui),
                     ),
                     style = Type.Body.copy(color = Palette.SecondaryLabel, textAlign = TextAlign.Center),
                 )
@@ -239,7 +239,10 @@ private fun BoxScope.LockBody(
         Reveal(4) {
             Doors(
                 breaking = breaking,
-                quizOffered = ui.dailyBudgetMs > 0L && !ui.unrestrictedToday,
+                // The exchange is only offered when it can pay: a budget to add to, and at least one
+                // group the day would actually pay for (答题加时 can turn it off, or cap it).
+                quizOffered = ui.dailyBudgetMs > 0L && !ui.unrestrictedToday && ui.limits.awardGroups > 0,
+                awardMinutes = ui.limits.quizAwardMinutes,
                 coolSec = coolSec,
                 pending = pending,
                 first = first,
@@ -270,6 +273,7 @@ private fun BoxScope.LockBody(
 private fun Doors(
     breaking: Boolean,
     quizOffered: Boolean,
+    awardMinutes: Int,
     coolSec: Int,
     pending: Boolean,
     first: FocusRequester,
@@ -289,7 +293,7 @@ private fun Doors(
         actions.forEach { action ->
             val quizCooling = action == Action.Quiz && cooling
             MenuButton(
-                title = stringResource(actionLabel(action)),
+                title = actionTitle(action, awardMinutes),
                 onClick = {
                     when (action) {
                         Action.Quiz -> onQuiz()
@@ -353,7 +357,7 @@ private fun BoxScope.ParentActions(
         Reveal(2) {
             BasicText(
                 emphasised(
-                    stringResource(R.string.parental_lock_daily_why, durationText(ui.dailyUsedMs), durationText(ui.dailyBudgetMs)),
+                    dailyWhy(ui),
                 ),
                 style = Type.Body.copy(color = Palette.SecondaryLabel, textAlign = TextAlign.Center),
             )
@@ -392,13 +396,15 @@ private fun BoxScope.ParentActions(
  * themselves, and the one way past a break. */
 private enum class Action { Quiz, Portal, Half, Hour, Lift, Skip }
 
-private fun actionLabel(action: Action): Int = when (action) {
-    Action.Quiz -> R.string.parental_lock_quiz
-    Action.Skip -> R.string.parental_lock_skip
-    Action.Half -> R.string.parental_lock_extend_30
-    Action.Hour -> R.string.parental_lock_extend_60
-    Action.Lift -> R.string.parental_lock_lift
-    Action.Portal -> R.string.parental_lock_portal
+/** The quiz door says what the household has made a group worth (答题加时), not a constant. */
+@Composable
+private fun actionTitle(action: Action, awardMinutes: Int): String = when (action) {
+    Action.Quiz -> stringResource(R.string.parental_lock_quiz, awardMinutes)
+    Action.Skip -> stringResource(R.string.parental_lock_skip)
+    Action.Half -> stringResource(R.string.parental_lock_extend_30)
+    Action.Hour -> stringResource(R.string.parental_lock_extend_60)
+    Action.Lift -> stringResource(R.string.parental_lock_lift)
+    Action.Portal -> stringResource(R.string.parental_lock_portal)
 }
 
 /**
@@ -424,3 +430,15 @@ private fun clockString(context: android.content.Context, seconds: Int): String 
     } else {
         context.getString(R.string.parental_clock, seconds / 60, seconds % 60)
     }
+
+/**
+ * 今天已看 / 上限 in one line. When the day was already spent before the budget was lowered, the
+ * same sentence reads as a fault ("已看 6 小时，上限 1 小时"), so that case gets its own wording
+ * (2026-12-07).
+ */
+@Composable
+private fun dailyWhy(ui: Parental.Ui): String = if (ui.dailyBudgetMs > 0L && ui.dailyUsedMs > ui.dailyBudgetMs) {
+    stringResource(R.string.parental_lock_daily_over, durationText(ui.dailyUsedMs), durationText(ui.dailyBudgetMs))
+} else {
+    stringResource(R.string.parental_lock_daily_why, durationText(ui.dailyUsedMs), durationText(ui.dailyBudgetMs))
+}

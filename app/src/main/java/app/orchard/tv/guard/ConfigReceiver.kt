@@ -152,6 +152,13 @@ class ConfigReceiver : BroadcastReceiver() {
             resultData = ParentalProbe.reset(context)
             return
         }
+        // ... --ez parental_unrestricted true|false  (今日不限, the settings page's switch: true
+        //                                       pardons the rest of the day, false puts the limit
+        //                                       back at once — which locks the screen if it is spent)
+        if (intent.hasExtra("parental_unrestricted")) {
+            resultData = ParentalProbe.unrestricted(context, intent.getBooleanExtra("parental_unrestricted", false))
+            return
+        }
         // ... --ez parental_strict true|false  (严格模式: a video app needs a ticket too)
         if (intent.hasExtra("parental_strict")) {
             ParentalStore.setStrictWatch(context, intent.getBooleanExtra("parental_strict", false))

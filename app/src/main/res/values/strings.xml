@@ -273,6 +273,16 @@
     <string name="parental_daily_today">Today %1$s</string>
     <string name="parental_today">today</string>
     <string name="parental_note_days">Each day of the week has its own limit; today counts against today\'s. Left and right set the value; up and down, or OK, switch between hours and minutes.</string>
+    <string name="parental_unlimited_today">Unlimited today</string>
+    <string name="parental_award">Quiz time</string>
+    <string name="parental_award_value">%1$d each · %2$d a day</string>
+    <string name="parental_award_note">Right answers earn watching time. A group of five has to be 4 of 5 right. 0 minutes turns the exchange off.</string>
+    <string name="parental_award_each">Each group</string>
+    <string name="parental_award_day">Most a day</string>
+    <string name="parental_note_award">What answering questions is worth. Off, the lock screen offers only the password.</string>
+    <string name="parental_note_award_each">Minutes added for one passed group. Left and right step 15 minutes; 0 turns it off.</string>
+    <string name="parental_note_award_day">The most answering questions can add in one day. Left and right step 15 minutes; 0 turns it off.</string>
+    <string name="parental_note_unlimited_today">On: today carries no daily limit. Off: the limit applies again at once. Cleared when the day turns.</string>
     <string name="parental_week_mon">Mon</string>
     <string name="parental_week_tue">Tue</string>
     <string name="parental_week_wed">Wed</string>
@@ -307,6 +317,7 @@
     <string name="parental_lock_tag_break">Break Time</string>
     <string name="parental_lock_daily_title">Today\'s Watching Is Used Up</string>
     <string name="parental_lock_daily_why">Watched *%1$s* today, out of *%2$s*.</string>
+    <string name="parental_lock_daily_over">Watched *%1$s* today — more than the *%2$s* limit for the day.</string>
     <string name="parental_lock_break_title">Time for a Break</string>
     <string name="parental_lock_break_why">Watched *%1$s* in a row; this break is *%2$s*.</string>
     <string name="parental_lock_left">Until watching can start again</string>
@@ -324,7 +335,7 @@
 
     <!-- Quiz for time (docs/PARENTAL.md, 做题换时长). The first action on the daily lock, and the
          only one that does not ask for the password. -->
-    <string name="parental_lock_quiz">Take a quiz for 30 minutes</string>
+    <string name="parental_lock_quiz">Take a quiz for %1$d minutes</string>
     <string name="parental_lock_quiz_hint">No password</string>
     <!-- The daily lock has two doors: the quiz, and the parent's. The three ways to add time sit
          behind the second one, so a child never reads "no limit today" on the screen that stops him. -->

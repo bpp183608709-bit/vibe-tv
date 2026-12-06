@@ -45,8 +45,25 @@ class ParentalStore(context: Context) {
          * store, the phone page and the protocol all index it by ISO weekday.
          */
         val dailyByWeekday: List<Int> = List(WEEK_DAYS) { dailyMinutes },
+        /**
+         * 答题加时 (2026-12-07): what one passed group is worth, and the most a day may pay out.
+         * 0 for either turns the exchange off — the lock screen then offers only the password. The
+         * server is what actually pays, but it is told these numbers by the same config, so a
+         * television that shows 15 must be quoting 15.
+         */
+        val quizAwardMinutes: Int = 30,
+        val quizAwardDailyMinutes: Int = 90,
     ) {
         val dailyMs: Long get() = dailyMinutes * 60_000L
+        val awardMs: Long get() = quizAwardMinutes * 60_000L
+        val awardPerDayMs: Long get() = quizAwardDailyMinutes * 60_000L
+
+        /** Passed groups the day pays for: three at most, fewer when the ceiling runs out first. */
+        val awardGroups: Int
+            get() = when {
+                quizAwardMinutes <= 0 || quizAwardDailyMinutes <= 0 -> 0
+                else -> minOf(MAX_SUCCESS_PER_DAY, quizAwardDailyMinutes / quizAwardMinutes)
+            }
         val sessionMs: Long get() = sessionMinutes * 60_000L
         val intervalMs: Long get() = intervalMinutes * 60_000L
 
@@ -60,6 +77,8 @@ class ParentalStore(context: Context) {
             sessionMinutes = sessionMinutes.coerceIn(0, MAX_SESSION_MINUTES),
             intervalMinutes = intervalMinutes.coerceIn(INTERVAL_MIN_MINUTES, MAX_INTERVAL_MINUTES),
             dailyByWeekday = normalisedDays().map { it.coerceIn(0, MAX_DAILY_MINUTES) },
+            quizAwardMinutes = quizAwardMinutes.coerceIn(0, MAX_AWARD_MINUTES),
+            quizAwardDailyMinutes = quizAwardDailyMinutes.coerceIn(0, MAX_AWARD_DAILY_MINUTES),
         ).let { it.copy(dailyMinutes = it.dailyByWeekday[0]) }
 
         /** Seven entries whatever was handed in: a short list would index out of bounds later. */
@@ -141,6 +160,14 @@ class ParentalStore(context: Context) {
         fun withSession(delta: Int): Limits =
             copy(sessionMinutes = stepped(sessionMinutes, delta, 15, 0, MAX_SESSION_MINUTES))
 
+        /** A quarter of an hour per press, down to 0 — "answering questions earns nothing". */
+        fun withQuizAward(delta: Int): Limits =
+            copy(quizAwardMinutes = stepped(quizAwardMinutes, delta, 15, 0, MAX_AWARD_MINUTES))
+
+        /** A quarter of an hour per press, down to 0 — no ceiling, which is the same as off. */
+        fun withQuizAwardDay(delta: Int): Limits =
+            copy(quizAwardDailyMinutes = stepped(quizAwardDailyMinutes, delta, 15, 0, MAX_AWARD_DAILY_MINUTES))
+
         /** Ten minutes, never 0: with no session limit there is nothing for the interval to follow. */
         fun withInterval(delta: Int): Limits =
             copy(intervalMinutes = stepped(intervalMinutes, delta, 10, INTERVAL_MIN_MINUTES, MAX_INTERVAL_MINUTES))
@@ -157,6 +184,8 @@ class ParentalStore(context: Context) {
      */
     data class Progress(
         val day: String,
+        /** The daily budget this day was saved with, so a change made while the TV was off is seen. */
+        val dayBudgetMs: Long = 0L,
         val dailyUsedMs: Long = 0L,
         val dailyExtraMs: Long = 0L,
         val unrestricted: Boolean = false,
@@ -189,6 +218,8 @@ class ParentalStore(context: Context) {
             sessionMinutes = prefs.getInt(KEY_SESSION, 0),
             intervalMinutes = prefs.getInt(KEY_INTERVAL, INTERVAL_MIN_MINUTES),
             dailyByWeekday = daily,
+            quizAwardMinutes = prefs.getInt(KEY_AWARD, DEFAULT_AWARD_MINUTES),
+            quizAwardDailyMinutes = prefs.getInt(KEY_AWARD_DAY, DEFAULT_AWARD_DAILY_MINUTES),
         ).clamped()
     }
 
@@ -201,6 +232,8 @@ class ParentalStore(context: Context) {
             for (weekday in 1..WEEK_DAYS) putInt(dayKeyOf(weekday), fit.dailyByWeekday[weekday - 1])
             putInt(KEY_SESSION, fit.sessionMinutes)
             putInt(KEY_INTERVAL, fit.intervalMinutes)
+            putInt(KEY_AWARD, fit.quizAwardMinutes)
+            putInt(KEY_AWARD_DAY, fit.quizAwardDailyMinutes)
         }
     }
 
@@ -209,6 +242,7 @@ class ParentalStore(context: Context) {
         val day = prefs.getString(KEY_DAY, null) ?: return null
         return Progress(
             day = day,
+            dayBudgetMs = prefs.getLong(KEY_DAY_BUDGET, 0L),
             dailyUsedMs = prefs.getLong(KEY_DAILY_USED, 0L),
             dailyExtraMs = prefs.getLong(KEY_DAILY_EXTRA, 0L),
             unrestricted = prefs.getBoolean(KEY_UNRESTRICTED, false),
@@ -222,6 +256,7 @@ class ParentalStore(context: Context) {
     fun saveProgress(p: Progress) {
         prefs.edit {
             putString(KEY_DAY, p.day)
+            putLong(KEY_DAY_BUDGET, p.dayBudgetMs)
             putLong(KEY_DAILY_USED, p.dailyUsedMs)
             putLong(KEY_DAILY_EXTRA, p.dailyExtraMs)
             putBoolean(KEY_UNRESTRICTED, p.unrestricted)
@@ -234,6 +269,7 @@ class ParentalStore(context: Context) {
     fun clearProgress() {
         prefs.edit {
             remove(KEY_DAY)
+            remove(KEY_DAY_BUDGET)
             remove(KEY_DAILY_USED)
             remove(KEY_DAILY_EXTRA)
             remove(KEY_UNRESTRICTED)
@@ -274,6 +310,15 @@ class ParentalStore(context: Context) {
         /** 12 hours: the top of the daily stepper. */
         const val MAX_DAILY_MINUTES = 12 * 60
 
+        /** An hour for one passed group: more than that is not a group of five questions. */
+        const val MAX_AWARD_MINUTES = 60
+
+        /** Three hours a day, the same ceiling the phone page offers. */
+        const val MAX_AWARD_DAILY_MINUTES = 180
+
+        /** Three groups a day is the hard cap whatever the settings say (server: MAX_SUCCESS_PER_DAY). */
+        const val MAX_SUCCESS_PER_DAY = 3
+
         /** Monday to Sunday, ISO order: the shape of [Limits.dailyByWeekday]. */
         const val WEEK_DAYS = 7
 
@@ -295,6 +340,10 @@ class ParentalStore(context: Context) {
             runCatching { java.time.LocalDate.parse(dayKey).dayOfWeek.value }.getOrDefault(MONDAY)
 
         private fun dayKeyOf(weekday: Int): String = "${KEY_DAILY}_$weekday"
+
+        /** The household's own numbers, from before they were a setting (limits.py: AWARD_MS, 90 min). */
+        const val DEFAULT_AWARD_MINUTES = 30
+        const val DEFAULT_AWARD_DAILY_MINUTES = 90
 
         /** What a key that was never written reads as: below every legal value. */
         private const val UNSET = -1
@@ -324,7 +373,10 @@ class ParentalStore(context: Context) {
         private const val KEY_DAILY = "daily_minutes"
         private const val KEY_SESSION = "session_minutes"
         private const val KEY_INTERVAL = "interval_minutes"
+        private const val KEY_AWARD = "quiz_award_minutes"
+        private const val KEY_AWARD_DAY = "quiz_award_daily_minutes"
         private const val KEY_DAY = "day"
+        private const val KEY_DAY_BUDGET = "day_budget_ms"
         private const val KEY_DAILY_USED = "daily_used_ms"
         private const val KEY_DAILY_EXTRA = "daily_extra_ms"
         private const val KEY_UNRESTRICTED = "daily_unrestricted"

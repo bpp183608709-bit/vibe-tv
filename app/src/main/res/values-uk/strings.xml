@@ -265,6 +265,16 @@
     <string name="parental_daily_today">Сьогодні %1$s</string>
     <string name="parental_today">сьогодні</string>
     <string name="parental_note_days">Кожен день тижня має свій ліміт; сьогодні рахується за сьогоднішнім. Стрілки вліво та вправо задають значення; вгору та вниз або OK перемикають години й хвилини.</string>
+    <string name="parental_unlimited_today">Без ліміту сьогодні</string>
+    <string name="parental_award">Час за тест</string>
+    <string name="parental_award_value">%1$d за раз · %2$d на день</string>
+    <string name="parental_award_note">Правильні відповіді дають час перегляду. У групі п\'ять питань, залік із чотирьох. 0 хвилин — обмін вимкнено.</string>
+    <string name="parental_award_each">За групу</string>
+    <string name="parental_award_day">На день не більше</string>
+    <string name="parental_note_award">Скільки дає розв\'язування задач. Якщо вимкнено, на екрані блокування лишається тільки пароль.</string>
+    <string name="parental_note_award_each">Хвилин за одну складену групу. Стрілки — по 15 хвилин; 0 вимикає.</string>
+    <string name="parental_note_award_day">Скільки хвилин на день можна заробити відповідями. Стрілки — по 15 хвилин; 0 вимикає.</string>
+    <string name="parental_note_unlimited_today">Увімк.: сьогодні денного ліміту немає. Вимк.: ліміт знову діє одразу. Скидається зі зміною дня.</string>
     <string name="parental_week_mon">Пн</string>
     <string name="parental_week_tue">Вт</string>
     <string name="parental_week_wed">Ср</string>
@@ -296,6 +306,7 @@
     <string name="parental_lock_tag_break">Перерва</string>
     <string name="parental_lock_daily_title">Перегляд на сьогодні вичерпано</string>
     <string name="parental_lock_daily_why">Сьогодні переглянуто *%1$s* із *%2$s*.</string>
+    <string name="parental_lock_daily_over">Сьогодні переглянуто *%1$s* — більше за ліміт на сьогодні (*%2$s*).</string>
     <string name="parental_lock_break_title">Час відпочити</string>
     <string name="parental_lock_break_why">Переглянуто поспіль *%1$s*; перерва — *%2$s*.</string>
     <string name="parental_lock_left">До можливості знову дивитися</string>
@@ -312,7 +323,7 @@
     <string name="parental_clock_hours">%1$d:%2$02d</string>
 
     <!-- Тест за час (docs/PARENTAL.md, 做题换时长). -->
-    <string name="parental_lock_quiz">Пройти тест за 30 хвилин</string>
+    <string name="parental_lock_quiz">Пройти тест за %1$d хв</string>
     <string name="parental_lock_quiz_hint">Без пароля</string>
     <string name="parental_lock_portal">Вхід для батьків</string>
     <string name="parental_lock_portal_title">Дії для батьків</string>

@@ -59,8 +59,8 @@ object Parental {
         attempts = Attempts(context)
         limits = s.limits()
         day = ParentalStore.dayKey(nowWall)
-        timer.configure(todayDailyMs(nowWall), limits.sessionMs, limits.intervalMs, nowElapsed)
-        s.progress()?.let { saved ->
+        val saved = s.progress()
+        saved?.let { saved ->
             // Yesterday's counters are dropped; a countdown that crossed midnight is not, it was
             // already waited out (spec, P1-2).
             val fresh = saved.day != day
@@ -79,6 +79,13 @@ object Parental {
                 nowElapsed,
             )
         }
+        // The settings come after the counters, not before: a budget that turns out to be below what
+        // today already used can only be judged with the number on the table. It is pardoned when it
+        // differs from the one the day was saved with — a settings change while the television was
+        // off, or the first start after the week became seven numbers (no budget saved at all).
+        val budget = todayDailyMs(nowWall)
+        val savedBudget = saved?.dayBudgetMs ?: 0L
+        timer.configure(budget, limits.sessionMs, limits.intervalMs, nowElapsed, pardonIfSpent = savedBudget != budget)
         publish(force = true)
     }
 
@@ -111,9 +118,11 @@ object Parental {
 
     /** The settings page: applies at once, to today's usage as it stands (spec, P1-3). */
     fun applyLimits(next: Limits, nowElapsed: Long = SystemClock.elapsedRealtime(), nowWall: Long = System.currentTimeMillis()) {
+        val before = todayDailyMs(nowWall)
         limits = next.clamped()
         store?.saveLimits(limits)
-        timer.configure(todayDailyMs(nowWall), limits.sessionMs, limits.intervalMs, nowElapsed)
+        val budget = todayDailyMs(nowWall)
+        timer.configure(budget, limits.sessionMs, limits.intervalMs, nowElapsed, pardonIfSpent = budget != before)
         persist(nowElapsed, nowWall)
         publish(force = true)
     }
@@ -128,6 +137,22 @@ object Parental {
     /** The password's "no limit today": the daily limit only, the session limit keeps running. */
     fun liftDailyLimit(nowElapsed: Long = SystemClock.elapsedRealtime(), nowWall: Long = System.currentTimeMillis()) {
         timer.liftDailyLimit(nowElapsed)
+        persist(nowElapsed, nowWall)
+        publish(force = true)
+    }
+
+    /**
+     * 今日不限 as a switch, from the settings page: on lifts the daily limit for the rest of the
+     * local day, off puts it back — and locks the screen at once if the day is already spent.
+     * Turning it on writes nothing else: the configured budget is untouched, so tomorrow starts
+     * from the number in the week.
+     */
+    fun setDailyUnrestricted(
+        on: Boolean,
+        nowElapsed: Long = SystemClock.elapsedRealtime(),
+        nowWall: Long = System.currentTimeMillis(),
+    ) {
+        timer.setDailyUnrestricted(on, nowElapsed)
         persist(nowElapsed, nowWall)
         publish(force = true)
     }
@@ -267,6 +292,7 @@ object Parental {
         s.saveProgress(
             ParentalStore.Progress(
                 day = day,
+                dayBudgetMs = timer.dailyBase,
                 dailyUsedMs = snap.dailyUsedMs,
                 dailyExtraMs = snap.dailyExtraMs,
                 unrestricted = snap.dailyUnrestricted,

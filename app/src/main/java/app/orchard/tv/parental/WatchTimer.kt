@@ -70,12 +70,29 @@ class WatchTimer {
      * The three settings, then the state they imply. Called on start and whenever the settings page
      * saves: a changed budget applies to today's usage at once, not from tomorrow (spec, P1-3).
      */
-    fun configure(dailyMs: Long, sessionMs: Long, interval: Long, now: Long) {
+    /**
+     * [pardonIfSpent] is for a budget that has just *changed* to below what was already watched
+     * (spec, 改额度不追溯): the evening is not locked for time watched under the old number, and
+     * the new number takes over from tomorrow. Only the caller knows whether this is a change —
+     * [configure] on its own cannot tell a restart with the same settings from a new limit, and
+     * pardoning the first would hand out an unlimited day to anyone who restarts the app.
+     *
+     * A lock that is already up stays up: that one was asked for by the previous number.
+     */
+    fun configure(dailyMs: Long, sessionMs: Long, interval: Long, now: Long, pardonIfSpent: Boolean = false) {
         dailyBaseMs = dailyMs.coerceAtLeast(0L)
         sessionBaseMs = sessionMs.coerceAtLeast(0L)
         intervalBaseMs = interval.coerceIn(MIN_INTERVAL_MS, MAX_INTERVAL_MS)
+        if (pardonIfSpent && state != State.DailyLimit && dailyBaseMs > 0L && !dailyUnrestricted &&
+            dailyUsedMs >= dailyBudgetMs
+        ) {
+            dailyUnrestricted = true
+        }
         reevaluate(now)
     }
+
+    /** Today's configured budget, as the last [configure] set it; 0 = no limit. */
+    val dailyBase: Long get() = dailyBaseMs
 
     /**
      * One tick of the caller's clock. [watching] is whether a video is playing (the spec's three
@@ -133,6 +150,17 @@ class WatchTimer {
     fun liftDailyLimit(now: Long) {
         if (dailyBaseMs == 0L) return
         dailyUnrestricted = true
+        reevaluate(now)
+    }
+
+    /**
+     * 今日不限 put back the way it was found: the settings page's switch, and the other half of
+     * [liftDailyLimit]. Turning it off with the day already spent locks the screen at once — that is
+     * the parent asking for the limit to apply after all.
+     */
+    fun setDailyUnrestricted(on: Boolean, now: Long) {
+        if (dailyBaseMs == 0L) return
+        dailyUnrestricted = on
         reevaluate(now)
     }
 

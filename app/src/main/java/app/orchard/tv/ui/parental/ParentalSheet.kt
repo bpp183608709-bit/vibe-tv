@@ -109,7 +109,7 @@ fun ParentalSheet(
     }
 
     // Only while the page itself is up: the pad brings its own, and two would fight for Back.
-    BackHandler(enabled = visible && (stage == Stage.Settings || stage == Stage.Pairing || stage == Stage.Days)) {
+    BackHandler(enabled = visible && stage != Stage.Gate && stage != Stage.Create && stage != Stage.Admin && stage != Stage.ResetPin) {
         if (stage == Stage.Settings) onDismiss() else stage = Stage.Settings
     }
 
@@ -124,6 +124,8 @@ fun ParentalSheet(
             signal = signal,
             onLimits = { Parental.applyLimits(it) },
             onOpenDays = { stage = Stage.Days },
+            onUnrestricted = { Parental.setDailyUnrestricted(it) },
+            onOpenAward = { stage = Stage.Award },
             onChangePin = { adminFrom = Stage.Settings; stage = Stage.Admin },
             onPairPhone = { stage = Stage.Pairing },
             onExit = onDismiss,
@@ -149,6 +151,19 @@ fun ParentalSheet(
         modifier = Modifier.fillMaxSize(),
     ) {
         DaysPage(
+            limits = Parental.ui.limits,
+            onLimits = { Parental.applyLimits(it) },
+        )
+    }
+
+    // 答题加时, over the settings page like the week: two numbers, and Back returns to the row.
+    AnimatedVisibility(
+        visible = visible && stage == Stage.Award,
+        enter = fadeIn(tween(200, easing = Motion.EaseOut)),
+        exit = fadeOut(tween(160, easing = Motion.EaseOut)),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        AwardPage(
             limits = Parental.ui.limits,
             onLimits = { Parental.applyLimits(it) },
         )
@@ -203,7 +218,7 @@ fun ParentalSheet(
  * Where the module is: the door, the page, and the one way past the door for a change — the
  * administrator phrase, which opens the new-password pad ([ResetPin]).
  */
-private enum class Stage { Gate, Create, Admin, ResetPin, Settings, Pairing, Days }
+private enum class Stage { Gate, Create, Admin, ResetPin, Settings, Pairing, Days, Award }
 
 /**
  * [PinPad] with the parental module's rules fixed: 8 to 12 digits, no arrow sequences (an arrow
@@ -265,6 +280,8 @@ private fun SettingsPage(
     signal: PlaybackSignal.Level?,
     onLimits: (Limits) -> Unit,
     onOpenDays: () -> Unit,
+    onUnrestricted: (Boolean) -> Unit,
+    onOpenAward: () -> Unit,
     onChangePin: () -> Unit,
     onPairPhone: () -> Unit,
     onExit: () -> Unit,
@@ -315,6 +332,17 @@ private fun SettingsPage(
                     onClick = onOpenDays,
                     focusRequester = dailyFocus,
                 ) { note = R.string.parental_note_days; strong = true }
+                // 今日不限 as a switch (2026-12-07): the lock screen grants it, nothing used to take
+                // it back. Only shown when the day has a budget — with no limit the switch means
+                // nothing, and a switch that does nothing is worse than no switch.
+                if (todayMinutes(ui.limits) > 0) {
+                    ActionRow(
+                        label = R.string.parental_unlimited_today,
+                        value = stringResource(if (ui.unrestrictedToday) R.string.parental_on else R.string.parental_off),
+                        first = false,
+                        onClick = { onUnrestricted(!ui.unrestrictedToday) },
+                    ) { note = R.string.parental_note_unlimited_today; strong = false }
+                }
                 SettingRow(R.string.parental_session, first = false) {
                     val text = if (ui.limits.sessionMinutes == 0) {
                         stringResource(R.string.parental_unlimited)
@@ -339,6 +367,19 @@ private fun SettingsPage(
                         strong = false
                     }
                 }
+                // 答题加时 (2026-12-07): what one passed group is worth and the day's ceiling. It
+                // opens a page rather than stepping here, like the week, because the two numbers
+                // only make sense read together — "30 each, 90 a day" is three groups.
+                ActionRow(
+                    label = R.string.parental_award,
+                    value = stringResource(
+                        if (ui.limits.awardGroups == 0) R.string.parental_off
+                        else R.string.parental_award_value, ui.limits.quizAwardMinutes,
+                        ui.limits.quizAwardDailyMinutes,
+                    ),
+                    first = false,
+                    onClick = onOpenAward,
+                ) { note = R.string.parental_note_award; strong = false }
                 // 严格模式 (docs/PARENTAL.md, 严格模式): a video app needs the password too, and the
                 // password hands out a ticket the clock follows. Off by default — 记账 suits a home
                 // where nobody is there to type it, and this one costs exactly that.
@@ -719,6 +760,66 @@ private fun DaysPage(
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * 答题加时 (2026-12-07): what one passed group is worth, and the most a day may pay out. Two rows
+ * rather than two more on the settings page — "30 each, 90 a day" only reads as three groups when
+ * the two numbers are seen together, and the settings page has no room for both.
+ *
+ * The ceiling row goes grey when a group is worth nothing: with no award there is nothing to cap.
+ */
+@Composable
+private fun AwardPage(
+    limits: Limits,
+    onLimits: (Limits) -> Unit,
+) {
+    var note by remember { mutableStateOf(R.string.parental_note_award_each) }
+    val eachFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        runCatching { eachFocus.requestFocus() }
+    }
+    Box(
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier
+                .width(660.dp)
+                .consumeTaps()
+                .liquidGlass(28.dp)
+                .padding(horizontal = 24.dp, vertical = 16.dp),
+        ) {
+            BasicText(stringResource(R.string.parental_award), style = Type.LargeTitle.copy(fontSize = 24.sp))
+            Spacer(Modifier.height(4.dp))
+            BasicText(stringResource(R.string.parental_award_note), style = Type.Caption, maxLines = 3)
+            Spacer(Modifier.height(12.dp))
+            val off = limits.quizAwardMinutes == 0
+            Group {
+                SettingRow(R.string.parental_award_each, first = true) {
+                    Stepper(
+                        text = if (off) stringResource(R.string.parental_off)
+                        else stringResource(R.string.parental_minutes, limits.quizAwardMinutes),
+                        enabled = true,
+                        onAdjust = { onLimits(limits.withQuizAward(it)) },
+                        onFocused = { note = R.string.parental_note_award_each },
+                    )
+                }
+                SettingRow(R.string.parental_award_day, first = false, dimmed = off) {
+                    Stepper(
+                        text = if (limits.quizAwardDailyMinutes == 0) stringResource(R.string.parental_off)
+                        else stringResource(R.string.parental_minutes, limits.quizAwardDailyMinutes),
+                        enabled = !off,
+                        onAdjust = { onLimits(limits.withQuizAwardDay(it)) },
+                        onFocused = { note = R.string.parental_note_award_day },
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            BasicText(stringResource(note), style = Type.Caption, maxLines = 2)
         }
     }
 }
