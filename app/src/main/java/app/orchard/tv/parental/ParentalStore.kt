@@ -27,22 +27,45 @@ class ParentalStore(context: Context) {
 
     private val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    /** The three settings, in minutes. 0 for the daily or the session one means no limit. */
+    /**
+     * The three settings, in minutes. 0 for the daily or the session one means no limit.
+     *
+     * **The daily budget is seven numbers, Monday first** (2026-12-06): a home where Friday evening
+     * is not a school night wants a different Friday. [dailyMinutes] is Monday's value — it is the
+     * number the wire protocol and the older phone page know, and it is kept equal to
+     * [dailyByWeekday]`[0]` by every function here. Everything that asks "how much today" goes
+     * through [dailyMsFor]; nothing should read [dailyMinutes] for that any more.
+     */
     data class Limits(
         val dailyMinutes: Int = 0,
         val sessionMinutes: Int = 0,
         val intervalMinutes: Int = INTERVAL_MIN_MINUTES,
+        /**
+         * Seven days' daily budgets, Monday first, in minutes (0 = no limit). Size 7 always: the
+         * store, the phone page and the protocol all index it by ISO weekday.
+         */
+        val dailyByWeekday: List<Int> = List(WEEK_DAYS) { dailyMinutes },
     ) {
         val dailyMs: Long get() = dailyMinutes * 60_000L
         val sessionMs: Long get() = sessionMinutes * 60_000L
         val intervalMs: Long get() = intervalMinutes * 60_000L
 
+        /** Monday's budget, which is what [dailyMinutes] mirrors. */
+        fun dailyMinutesFor(weekday: Int): Int = dailyByWeekday[dayIndex(weekday)]
+
+        fun dailyMsFor(weekday: Int): Long = dailyMinutesFor(weekday) * 60_000L
+
         /** Whatever the settings page hands over is made to fit the ranges it offers. */
         fun clamped() = Limits(
-            dailyMinutes = dailyMinutes.coerceIn(0, MAX_DAILY_MINUTES),
             sessionMinutes = sessionMinutes.coerceIn(0, MAX_SESSION_MINUTES),
             intervalMinutes = intervalMinutes.coerceIn(INTERVAL_MIN_MINUTES, MAX_INTERVAL_MINUTES),
-        )
+            dailyByWeekday = normalisedDays().map { it.coerceIn(0, MAX_DAILY_MINUTES) },
+        ).let { it.copy(dailyMinutes = it.dailyByWeekday[0]) }
+
+        /** Seven entries whatever was handed in: a short list would index out of bounds later. */
+        private fun normalisedDays(): List<Int> =
+            if (dailyByWeekday.size == WEEK_DAYS) dailyByWeekday
+            else List(WEEK_DAYS) { dailyByWeekday.getOrElse(it) { 0 } }
 
         // ---- what one press of ← or → does on the settings page ----
         //
@@ -51,21 +74,14 @@ class ParentalStore(context: Context) {
         // can be read and tested without a screen.
 
         /**
-         * A whole hour either way. Out of 0 — "no limit" — → gives a quarter of an hour, which is
-         * the first stop the panel has (spec, 界面: 0h0m must stay reachable and leaving it must not
-         * mean jumping to 1 hour to get 15 minutes); ← has nowhere to go.
+         * A whole hour either way for one day of the week (ISO: 1 = Monday). Out of 0 — "no
+         * limit" — → gives a quarter of an hour, which is the first stop the panel has (spec,
+         * 界面: 0h0m must stay reachable and leaving it must not mean jumping to 1 hour to get 15
+         * minutes); ← has nowhere to go.
          */
-        fun withDailyHours(delta: Int): Limits {
+        fun withDailyHours(delta: Int, weekday: Int = MONDAY): Limits {
             if (delta == 0) return this
-            if (dailyMinutes == 0) return if (delta > 0) copy(dailyMinutes = 15) else this
-            val hours = (dailyMinutes / 60 + delta).coerceIn(0, MAX_HOURS)
-            // Twelve hours is the top: a quarter of an hour does not fit after it, and the store
-            // would clamp 12h45m down to 12h behind the panel's back. The same goes for the minute
-            // stop: it lives inside the first hour only, and carrying 1 up would leave the panel
-            // showing 1h1m — a value neither half can produce by stepping.
-            val quarter = dailyMinutes % 60
-            val rest = if (hours == MAX_HOURS || quarter == 1) 0 else quarter
-            return copy(dailyMinutes = (hours * 60 + rest).coerceAtMost(MAX_DAILY_MINUTES))
+            return withDay(weekday, steppedHours(dailyMinutesFor(weekday), delta))
         }
 
         /**
@@ -74,9 +90,31 @@ class ParentalStore(context: Context) {
          * reach the lock screen, which is how 「去做题，换时长」 gets walked through without sitting
          * through a quarter of an hour of video first (docs/PARENTAL.md, 设置项).
          */
-        fun withDailyMinutes(delta: Int): Limits {
+        fun withDailyMinutes(delta: Int, weekday: Int = MONDAY): Limits {
             if (delta == 0) return this
-            val hours = dailyMinutes / 60
+            return withDay(weekday, steppedMinutes(dailyMinutesFor(weekday), delta))
+        }
+
+        /** The same budget for all seven days, for a page that offers one number (the probe, tests). */
+        fun withEveryDay(minutes: Int): Limits {
+            val each = minutes.coerceIn(0, MAX_DAILY_MINUTES)
+            return copy(dailyMinutes = each, dailyByWeekday = List(WEEK_DAYS) { each })
+        }
+
+        private fun steppedHours(minutes: Int, delta: Int): Int {
+            if (minutes == 0) return if (delta > 0) 15 else 0
+            val hours = (minutes / 60 + delta).coerceIn(0, MAX_HOURS)
+            // Twelve hours is the top: a quarter of an hour does not fit after it, and the store
+            // would clamp 12h45m down to 12h behind the panel's back. The same goes for the minute
+            // stop: it lives inside the first hour only, and carrying 1 up would leave the panel
+            // showing 1h1m — a value neither half can produce by stepping.
+            val quarter = minutes % 60
+            val rest = if (hours == MAX_HOURS || quarter == 1) 0 else quarter
+            return (hours * 60 + rest).coerceAtMost(MAX_DAILY_MINUTES)
+        }
+
+        private fun steppedMinutes(minutes: Int, delta: Int): Int {
+            val hours = minutes / 60
             val stops = when {
                 hours >= MAX_HOURS -> DAILY_MINUTES_AT_THE_TOP
                 hours == 0 -> DAILY_MINUTES_FIRST_HOUR
@@ -84,9 +122,19 @@ class ParentalStore(context: Context) {
             }
             // The nearest stop at or below what is stored, so a value written from the phone that
             // falls between two stops still moves in the direction the press asks for.
-            val at = stops.indexOfLast { it <= dailyMinutes % 60 }.coerceAtLeast(0)
+            val at = stops.indexOfLast { it <= minutes % 60 }.coerceAtLeast(0)
             val next = stops[(at + delta).coerceIn(0, stops.lastIndex)]
-            return copy(dailyMinutes = hours * 60 + next)
+            return hours * 60 + next
+        }
+
+        /** One day set outright, for a control that works out the new value itself. */
+        fun withDaily(weekday: Int, minutes: Int): Limits = withDay(weekday, minutes)
+
+        /** One day rewritten, with [dailyMinutes] carried along so the two cannot disagree. */
+        private fun withDay(weekday: Int, minutes: Int): Limits {
+            val days = normalisedDays().toMutableList()
+            days[dayIndex(weekday)] = minutes.coerceIn(0, MAX_DAILY_MINUTES)
+            return copy(dailyMinutes = days[0], dailyByWeekday = days)
         }
 
         /** A quarter of an hour, 0 = no limit. */
@@ -118,16 +166,39 @@ class ParentalStore(context: Context) {
         val intervalEndsWallMs: Long = 0L,
     )
 
-    fun limits(): Limits = Limits(
-        dailyMinutes = prefs.getInt(KEY_DAILY, 0),
-        sessionMinutes = prefs.getInt(KEY_SESSION, 0),
-        intervalMinutes = prefs.getInt(KEY_INTERVAL, INTERVAL_MIN_MINUTES),
-    ).clamped()
+    /**
+     * The three settings. The seven daily budgets are read as a group: the day keys are written
+     * together, so a half-written set cannot happen. A television that has never had them gets
+     * [DEFAULT_DAILY_BY_WEEKDAY]; one that had a single daily value keeps it on all seven days —
+     * a family that had set 45 minutes did not ask for weekdays to open up.
+     */
+    fun limits(): Limits {
+        val stored = (1..WEEK_DAYS).map { prefs.getInt(dayKeyOf(it), UNSET) }
+        val daily = if (stored.all { it == UNSET }) {
+            val legacy = prefs.getInt(KEY_DAILY, UNSET)
+            when {
+                legacy == UNSET -> DEFAULT_DAILY_BY_WEEKDAY
+                legacy > 0 -> List(WEEK_DAYS) { legacy }
+                else -> DEFAULT_DAILY_BY_WEEKDAY
+            }
+        } else {
+            stored.map { if (it == UNSET) 0 else it }
+        }
+        return Limits(
+            dailyMinutes = daily[0],
+            sessionMinutes = prefs.getInt(KEY_SESSION, 0),
+            intervalMinutes = prefs.getInt(KEY_INTERVAL, INTERVAL_MIN_MINUTES),
+            dailyByWeekday = daily,
+        ).clamped()
+    }
 
     fun saveLimits(limits: Limits) {
         val fit = limits.clamped()
         prefs.edit {
+            // Monday's value stays in the old key: it is what an older server and the acceptance
+            // script read, and the wire protocol keeps sending it.
             putInt(KEY_DAILY, fit.dailyMinutes)
+            for (weekday in 1..WEEK_DAYS) putInt(dayKeyOf(weekday), fit.dailyByWeekday[weekday - 1])
             putInt(KEY_SESSION, fit.sessionMinutes)
             putInt(KEY_INTERVAL, fit.intervalMinutes)
         }
@@ -202,6 +273,31 @@ class ParentalStore(context: Context) {
     companion object {
         /** 12 hours: the top of the daily stepper. */
         const val MAX_DAILY_MINUTES = 12 * 60
+
+        /** Monday to Sunday, ISO order: the shape of [Limits.dailyByWeekday]. */
+        const val WEEK_DAYS = 7
+
+        /** ISO weekday of Monday, which is [Limits.dailyMinutes]. */
+        const val MONDAY = 1
+
+        /**
+         * What a television with no seven-day setting starts from (2026-12-06, the owner's choice):
+         * Monday to Thursday unlimited, Friday to Sunday one hour. A home that already had a single
+         * daily value keeps it on every day instead — see [limits].
+         */
+        val DEFAULT_DAILY_BY_WEEKDAY = listOf(0, 0, 0, 0, 60, 60, 60)
+
+        /** 0-based index into [Limits.dailyByWeekday] for an ISO weekday (1 = Monday). */
+        fun dayIndex(weekday: Int): Int = (weekday - 1).coerceIn(0, WEEK_DAYS - 1)
+
+        /** The ISO weekday a [dayKey] falls on. Monday when the key cannot be read. */
+        fun weekdayOf(dayKey: String): Int =
+            runCatching { java.time.LocalDate.parse(dayKey).dayOfWeek.value }.getOrDefault(MONDAY)
+
+        private fun dayKeyOf(weekday: Int): String = "${KEY_DAILY}_$weekday"
+
+        /** What a key that was never written reads as: below every legal value. */
+        private const val UNSET = -1
 
         /** The daily top in whole hours: 12, what the hour half of the panel's stepper stops at. */
         private const val MAX_HOURS = MAX_DAILY_MINUTES / 60

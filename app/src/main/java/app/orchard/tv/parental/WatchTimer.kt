@@ -139,11 +139,16 @@ class WatchTimer {
     /**
      * A new local day. Today's usage and extensions go; a running countdown does not, because the
      * wait was already spent (spec, P1-2).
+     *
+     * [dailyMs] is the new day's budget, because the budget now depends on the weekday
+     * (docs/PARENTAL.md, 按周设置). -1 keeps the one in force, which is what a timer without a
+     * calendar (a test, the lock screen) passes.
      */
-    fun rollOver(now: Long) {
+    fun rollOver(now: Long, dailyMs: Long = -1L) {
         dailyUsedMs = 0L
         dailyExtraMs = 0L
         dailyUnrestricted = false
+        if (dailyMs >= 0L) dailyBaseMs = dailyMs
         if (state == State.DailyLimit) {
             state = State.Normal
             reevaluate(now)

@@ -124,4 +124,65 @@ class LimitsTest {
             .withInterval(9)
         assertEquals(pressed, pressed.clamped())
     }
+
+    // ---- seven days (docs/PARENTAL.md, 按周设置) ----
+
+    @Test
+    fun eachDayStepsOnItsOwn() {
+        val week = Limits(dailyByWeekday = List(7) { 0 })
+        val friday = week.withDailyHours(1, weekday = 5)
+        assertEquals(15, friday.dailyMinutesFor(5))
+        assertEquals(0, friday.dailyMinutesFor(4))
+        assertEquals(0, friday.dailyMinutesFor(6))
+        // Monday is still what the old single value reads, and it did not move.
+        assertEquals(0, friday.dailyMinutes)
+    }
+
+    @Test
+    fun theMinutesHalfStepsOneDayToo() {
+        val week = Limits(dailyByWeekday = listOf(60, 60, 60, 60, 60, 60, 60))
+        assertEquals(75, week.withDailyMinutes(1, weekday = 7).dailyMinutesFor(7))
+        // A whole hour has no quarter below it inside its own hour: the stop is the hour itself.
+        assertEquals(60, week.withDailyMinutes(-1, weekday = 2).dailyMinutesFor(2))
+        assertEquals(60, week.withDailyMinutes(1, weekday = 2).dailyMinutesFor(1))
+    }
+
+    @Test
+    fun mondayIsTheMirrorOfTheFirstEntry() {
+        val week = Limits(dailyByWeekday = listOf(0, 30, 30, 30, 60, 60, 60))
+        assertEquals(0, week.dailyMinutes)
+        val longer = week.withDailyHours(1, weekday = 1)
+        assertEquals(longer.dailyByWeekday[0], longer.dailyMinutes)
+        assertEquals(15, longer.dailyMinutes)
+    }
+
+    @Test
+    fun everyDayAtOnceIsWhatAnOlderPageSends() {
+        // The probe and the phone page's old single row still hand over one number.
+        val week = Limits(dailyByWeekday = listOf(0, 0, 0, 0, 60, 60, 60)).withEveryDay(45)
+        assertEquals(List(7) { 45 }, week.dailyByWeekday)
+        assertEquals(45, week.dailyMinutes)
+    }
+
+    @Test
+    fun aShortListIsFilledOutRatherThanThrowing() {
+        // A protocol bug must not crash the clock: missing days become "no limit".
+        val odd = Limits(dailyByWeekday = listOf(30, 45)).clamped()
+        assertEquals(7, odd.dailyByWeekday.size)
+        assertEquals(listOf(30, 45, 0, 0, 0, 0, 0), odd.dailyByWeekday)
+    }
+
+    @Test
+    fun everyDayIsClampedOnItsOwn() {
+        val wild = Limits(dailyByWeekday = listOf(-5, 0, 30, 720, 9999, 60, 15)).clamped()
+        assertEquals(listOf(0, 0, 30, 720, 720, 60, 15), wild.dailyByWeekday)
+    }
+
+    @Test
+    fun theDaysMoveIndependentlyThroughTheStops() {
+        // A day at 0 steps to 15, not to an hour: the same corner as the single-value row.
+        val week = Limits(dailyByWeekday = List(7) { 0 })
+        assertEquals(15, week.withDailyHours(1, weekday = 6).dailyMinutesFor(6))
+        assertEquals(0, week.withDailyHours(-1, weekday = 6).dailyMinutesFor(6))
+    }
 }

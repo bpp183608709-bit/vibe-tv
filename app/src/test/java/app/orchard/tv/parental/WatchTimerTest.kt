@@ -204,6 +204,33 @@ class WatchTimerTest {
     }
 
     @Test
+    fun aNewDayBringsItsOwnBudget() {
+        // Monday: 20 minutes, used up. Tuesday is unlimited (docs/PARENTAL.md, 按周设置).
+        configure(dailyMin = 20)
+        play(20)
+        assertEquals(State.DailyLimit, timer.state)
+        timer.rollOver(now, dailyMs = 0L)
+        assertEquals(State.Normal, timer.state)
+        assertEquals(0L, timer.dailyBudgetMs)
+        play(40)
+        assertEquals(State.Normal, timer.state)
+    }
+
+    @Test
+    fun aNewDayCanAlsoBeShorter() {
+        // Monday unlimited, Tuesday half an hour: what was watched today does not follow into it.
+        configure(dailyMin = 0)
+        play(45)
+        assertEquals(State.Normal, timer.state)
+        timer.rollOver(now, dailyMs = mins(30))
+        assertEquals(State.Normal, timer.state)
+        assertEquals(mins(30), timer.dailyBudgetMs)
+        assertEquals(0L, timer.dailyUsedMs)
+        play(30)
+        assertEquals(State.DailyLimit, timer.state)
+    }
+
+    @Test
     fun aCountdownRestoredAfterAKillKeepsItsRemainingTime() {
         configure(sessionMin = 30, intervalMin = 30)
         play(30)

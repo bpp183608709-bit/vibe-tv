@@ -2,6 +2,7 @@ package app.orchard.tv.parental
 
 import android.content.Context
 import android.os.SystemClock
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -35,8 +36,11 @@ object ParentalProbe {
             // for the whole first minute of any measurement.
             .put("dailyUsed", Parental.usedNowMs())
             .put("dailyBudget", ui.dailyBudgetMs)
-            // What the password added today, which is the budget minus the configured one.
-            .put("dailyExtra", if (ui.dailyBudgetMs > 0L) ui.dailyBudgetMs - ui.limits.dailyMs else 0L)
+            // What the password added today, which is the budget minus the day's configured one.
+            .put(
+                "dailyExtra",
+                if (ui.dailyBudgetMs > 0L) ui.dailyBudgetMs - todayDailyMs(ui.limits) else 0L,
+            )
             .put("sessionUsed", ui.sessionUsedMs)
             .put("sessionBudget", ui.sessionBudgetMs)
             .put("intervalMs", ui.intervalMs)
@@ -44,7 +48,10 @@ object ParentalProbe {
             .put("unrestricted", ui.unrestrictedToday)
             .put("blocked", Parental.blockedSec(nowWall))
             .put("limits", JSONObject()
+                // `daily` is Monday's, kept for the older scripts; `days` is the real setting.
                 .put("daily", ui.limits.dailyMinutes)
+                .put("days", JSONArray(ui.limits.dailyByWeekday))
+                .put("today", todayDailyMs(ui.limits) / 60_000L)
                 .put("session", ui.limits.sessionMinutes)
                 .put("interval", ui.limits.intervalMinutes))
             // 严格模式: whether it is on, and the ticket the clock is following under it. A test
@@ -69,11 +76,18 @@ object ParentalProbe {
         val current = Parental.ui.limits
         val asked = runCatching { JSONObject(json ?: "") }.getOrNull()
             ?: return JSONObject().put("error", "not valid JSON").toString()
-        val next = ParentalStore.Limits(
+        val days = asked.optJSONArray("days")?.let { array ->
+            (1..ParentalStore.WEEK_DAYS).map { array.optInt(it - 1, current.dailyMinutesFor(it)) }
+        }
+        var next = ParentalStore.Limits(
             dailyMinutes = asked.optInt("daily", current.dailyMinutes),
             sessionMinutes = asked.optInt("session", current.sessionMinutes),
             intervalMinutes = asked.optInt("interval", current.intervalMinutes),
         )
+        // `daily` is the one number older scripts knew; it means the same on all seven days. `days`
+        // overrides it for the days it names, which is how a test asks for a Tuesday.
+        if (asked.has("daily")) next = next.withEveryDay(next.dailyMinutes)
+        if (days != null) next = next.copy(dailyMinutes = days[0], dailyByWeekday = days)
         Parental.applyLimits(next)
         return state(context)
     }
@@ -196,6 +210,10 @@ object ParentalProbe {
 
     private const val STEP_MS = 60_000L
     private const val MINUTE_MS = 60_000L
+
+    /** Today's configured budget, by the weekday the day key falls on (seven daily values now). */
+    private fun todayDailyMs(limits: ParentalStore.Limits): Long =
+        limits.dailyMsFor(ParentalStore.weekdayOf(ParentalStore.dayKey(System.currentTimeMillis())))
 
     /** The settings page's own range for a password, 8 to 12 digits. */
     private const val MIN_PIN = 8

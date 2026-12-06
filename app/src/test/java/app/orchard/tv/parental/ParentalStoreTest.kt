@@ -31,9 +31,49 @@ class ParentalStoreTest {
 
     @Test
     fun aFreshInstallHasNoLimits() {
-        assertEquals(Limits(dailyMinutes = 0, sessionMinutes = 0, intervalMinutes = 10), store.limits())
+        // The seven days start on the owner's week (docs/PARENTAL.md, 按周设置): Monday to Thursday
+        // unlimited, Friday to Sunday an hour. `dailyMinutes` is Monday's, so it reads 0.
+        assertEquals(
+            Limits(
+                dailyMinutes = 0,
+                sessionMinutes = 0,
+                intervalMinutes = 10,
+                dailyByWeekday = ParentalStore.DEFAULT_DAILY_BY_WEEKDAY,
+            ),
+            store.limits(),
+        )
         assertNull(store.progress())
         assertFalse(store.hasPin())
+    }
+
+    @Test
+    fun theSevenDaysComeBackApart() {
+        val s = store
+        val days = listOf(30, 45, 0, 60, 90, 120, 15)
+        s.saveLimits(Limits(dailyMinutes = 30, sessionMinutes = 30, intervalMinutes = 20, dailyByWeekday = days))
+        assertEquals(days, s.limits().dailyByWeekday)
+        // Monday is mirrored into the old key, which the protocol and older pages still read.
+        assertEquals(30, s.limits().dailyMinutes)
+    }
+
+    @Test
+    fun aSingleDailyValueFromBeforeIsSpreadOverTheWeek() {
+        // A family that had set 45 minutes did not ask for weekdays to open up, so the old value is
+        // kept on all seven; only a television that never had one gets the default week.
+        context.getSharedPreferences("parental", Context.MODE_PRIVATE).edit()
+            .putInt("daily_minutes", 45).commit()
+        assertEquals(List(7) { 45 }, store.limits().dailyByWeekday)
+    }
+
+    @Test
+    fun oneDayCanBeChangedWithoutTheOthers() {
+        val s = store
+        val start = s.limits()
+        s.saveLimits(start.withDailyHours(1, weekday = 5))
+        val after = s.limits()
+        assertEquals(start.dailyMinutesFor(5) + 60, after.dailyMinutesFor(5))
+        assertEquals(start.dailyMinutesFor(1), after.dailyMinutesFor(1))
+        assertEquals(start.dailyMinutesFor(7), after.dailyMinutesFor(7))
     }
 
     @Test

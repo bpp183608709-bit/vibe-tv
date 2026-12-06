@@ -59,7 +59,7 @@ object Parental {
         attempts = Attempts(context)
         limits = s.limits()
         day = ParentalStore.dayKey(nowWall)
-        timer.configure(limits.dailyMs, limits.sessionMs, limits.intervalMs, nowElapsed)
+        timer.configure(todayDailyMs(nowWall), limits.sessionMs, limits.intervalMs, nowElapsed)
         s.progress()?.let { saved ->
             // Yesterday's counters are dropped; a countdown that crossed midnight is not, it was
             // already waited out (spec, P1-2).
@@ -96,7 +96,9 @@ object Parental {
         val today = ParentalStore.dayKey(nowWall)
         if (today != day) {
             day = today
-            timer.rollOver(nowElapsed)
+            // A new weekday may carry a different budget: the day changes both the counters and the
+            // number they are measured against (docs/PARENTAL.md, 按周设置).
+            timer.rollOver(nowElapsed, todayDailyMs(nowWall))
         }
         val before = timer.state
         val state = timer.tick(nowElapsed, watching)
@@ -111,7 +113,7 @@ object Parental {
     fun applyLimits(next: Limits, nowElapsed: Long = SystemClock.elapsedRealtime(), nowWall: Long = System.currentTimeMillis()) {
         limits = next.clamped()
         store?.saveLimits(limits)
-        timer.configure(limits.dailyMs, limits.sessionMs, limits.intervalMs, nowElapsed)
+        timer.configure(todayDailyMs(nowWall), limits.sessionMs, limits.intervalMs, nowElapsed)
         persist(nowElapsed, nowWall)
         publish(force = true)
     }
@@ -252,6 +254,10 @@ object Parental {
     }
 
     // ---- internals ----
+
+    /** Today's budget out of the seven, by the weekday the day key falls on. */
+    private fun todayDailyMs(nowWall: Long): Long =
+        limits.dailyMsFor(ParentalStore.weekdayOf(ParentalStore.dayKey(nowWall)))
 
     private fun persist(nowElapsed: Long, nowWall: Long) {
         val s = store ?: return
