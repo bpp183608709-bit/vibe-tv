@@ -25,6 +25,14 @@ object QuizConfig {
     /** e.g. `https://203.0.113.9` — no trailing slash needed. Empty when the build has no server. */
     val baseUrl: String get() = BuildConfig.QUIZ_BASE_URL
 
+    /**
+     * What the pairing page tells the parent to open on the phone. Usually the same site as
+     * [baseUrl] without its port (`https://tvparent.vibedemo.cn`), because the television's own
+     * endpoint is on `:9443` and a parent typing that into a phone would get a page that does not
+     * answer. Empty in the file falls back to [baseUrl].
+     */
+    val webUrl: String get() = BuildConfig.QUIZ_WEB_URL.ifEmpty { baseUrl }
+
     val configured: Boolean get() = baseUrl.isNotEmpty() && (publicKey != null || devHmac != null)
 
     /**

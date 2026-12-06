@@ -16,8 +16,8 @@ android {
         // Android 5.0. Compose 1.10 and later need 6.0, so the Compose BOM below stays on 1.9.
         minSdk = 21
         targetSdk = 34
-        versionCode = 95
-        versionName = "1.76"
+        versionCode = 97
+        versionName = "1.78"
         // `./gradlew -Pdiag ...`: a build for one reporter's TV whose logcat shows no app lines;
         // see system/DiagLog.kt.
         val diag = project.hasProperty("diag")
@@ -47,6 +47,10 @@ android {
             if (quizProps.exists()) quizProps.inputStream().use { load(it) }
         }
         buildConfigField("String", "QUIZ_BASE_URL", "\"${quiz.getProperty("baseUrl", "").trim()}\"")
+        // The address the parent types into a phone. The server's own endpoint is often a port
+        // (`:9443`), which is not what the phone page is served from; when the file names only one
+        // address, that one is used for both.
+        buildConfigField("String", "QUIZ_WEB_URL", "\"${quiz.getProperty("webUrl", "").trim()}\"")
         buildConfigField("String", "QUIZ_PUBKEY", "\"${quiz.getProperty("publicKey", "").trim()}\"")
         buildConfigField("String", "QUIZ_DEV_HMAC", "\"${quiz.getProperty("devHmac", "").trim()}\"")
     }

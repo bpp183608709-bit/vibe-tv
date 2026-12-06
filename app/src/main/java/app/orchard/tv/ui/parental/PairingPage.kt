@@ -282,7 +282,7 @@ private fun Code(code: String, secondsLeft: Int) {
         }
         Spacer(Modifier.height(14.dp))
         BasicText(
-            stringResource(R.string.parental_pair_how, QuizConfig.baseUrl),
+            stringResource(R.string.parental_pair_how, QuizConfig.webUrl),
             style = Type.Callout.copy(color = Palette.SecondaryLabel),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
