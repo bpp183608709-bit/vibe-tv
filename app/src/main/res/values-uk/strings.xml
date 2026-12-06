@@ -262,6 +262,16 @@
     <string name="parental_exit">Вийти з батьківського контролю</string>
     <string name="parental_exit_value">Для повернення потрібен пароль</string>
     <string name="parental_note_daily">Час перегляду за сьогодні; коли він закінчиться, екран блокується. 0 год 0 хв — без обмежень. Стрілки вліво та вправо задають значення; вгору та вниз або OK перемикають години й хвилини.</string>
+    <string name="parental_daily_today">Сьогодні %1$s</string>
+    <string name="parental_today">сьогодні</string>
+    <string name="parental_note_days">Кожен день тижня має свій ліміт; сьогодні рахується за сьогоднішнім. Стрілки вліво та вправо задають значення; вгору та вниз або OK перемикають години й хвилини.</string>
+    <string name="parental_week_mon">Пн</string>
+    <string name="parental_week_tue">Вт</string>
+    <string name="parental_week_wed">Ср</string>
+    <string name="parental_week_thu">Чт</string>
+    <string name="parental_week_fri">Пт</string>
+    <string name="parental_week_sat">Сб</string>
+    <string name="parental_week_sun">Нд</string>
     <string name="parental_note_session">Екран блокується після стількох хвилин перегляду поспіль, далі перерва. 0 — без обмежень.</string>
     <string name="parental_note_interval">Перерва, яку треба виждати перед новим переглядом, коли сеанс закінчився. За необмеженого сеансу не спрацьовує.</string>
     <string name="parental_note_interval_off">Перерва не спрацьовує, поки час сеансу не обмежено. Спершу задайте 15 хвилин або більше.</string>

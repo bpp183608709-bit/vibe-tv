@@ -262,6 +262,16 @@
     <string name="parental_exit">Ата-ана бақылауынан шығу</string>
     <string name="parental_exit_value">Қайту үшін құпиясөз керек</string>
     <string name="parental_note_daily">Бүгінгі көру уақыты; ол біткенде экран құлыпталады. 0 сағ 0 мин — шектеусіз. Солға және оңға бағыттауыштар мәнді қояды; жоғары және төмен немесе OK сағат пен минутты ауыстырады.</string>
+    <string name="parental_daily_today">Бүгін %1$s</string>
+    <string name="parental_today">бүгін</string>
+    <string name="parental_note_days">Әр апта күнінің өз шегі бар; бүгін бүгінгі шек бойынша есептеледі. Солға және оңға бағыттауыштар мәнді қояды; жоғары және төмен немесе OK сағат пен минутты ауыстырады.</string>
+    <string name="parental_week_mon">Дс</string>
+    <string name="parental_week_tue">Сс</string>
+    <string name="parental_week_wed">Ср</string>
+    <string name="parental_week_thu">Бс</string>
+    <string name="parental_week_fri">Жм</string>
+    <string name="parental_week_sat">Сн</string>
+    <string name="parental_week_sun">Жс</string>
     <string name="parental_note_session">Осынша минут қатарынан көргеннен кейін экран құлыпталады, сосын үзіліс. 0 — шектеусіз.</string>
     <string name="parental_note_interval">Сеанс біткен соң қайта көру алдында күту керек үзіліс. Сеанс уақыты шектеусіз болса, іске қосылмайды.</string>
     <string name="parental_note_interval_off">Сеанс уақыты шектеусіз болғанда үзіліс іске қосылмайды. Алдымен 15 минут немесе одан көп қойыңыз.</string>

@@ -109,8 +109,8 @@ fun ParentalSheet(
     }
 
     // Only while the page itself is up: the pad brings its own, and two would fight for Back.
-    BackHandler(enabled = visible && (stage == Stage.Settings || stage == Stage.Pairing)) {
-        if (stage == Stage.Pairing) stage = Stage.Settings else onDismiss()
+    BackHandler(enabled = visible && (stage == Stage.Settings || stage == Stage.Pairing || stage == Stage.Days)) {
+        if (stage == Stage.Settings) onDismiss() else stage = Stage.Settings
     }
 
     AnimatedVisibility(
@@ -123,6 +123,7 @@ fun ParentalSheet(
             ui = Parental.ui,
             signal = signal,
             onLimits = { Parental.applyLimits(it) },
+            onOpenDays = { stage = Stage.Days },
             onChangePin = { adminFrom = Stage.Settings; stage = Stage.Admin },
             onPairPhone = { stage = Stage.Pairing },
             onExit = onDismiss,
@@ -138,6 +139,19 @@ fun ParentalSheet(
         modifier = Modifier.fillMaxSize(),
     ) {
         PairingPage(visible = visible && stage == Stage.Pairing, onClose = { stage = Stage.Settings })
+    }
+
+    // The seven days, over the settings page: backing out returns to the row that was pressed.
+    AnimatedVisibility(
+        visible = visible && stage == Stage.Days,
+        enter = fadeIn(tween(200, easing = Motion.EaseOut)),
+        exit = fadeOut(tween(160, easing = Motion.EaseOut)),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        DaysPage(
+            limits = Parental.ui.limits,
+            onLimits = { Parental.applyLimits(it) },
+        )
     }
 
     // One pad per stage, all with the module's own length: 8 to 12 digits cannot submit itself, so
@@ -189,7 +203,7 @@ fun ParentalSheet(
  * Where the module is: the door, the page, and the one way past the door for a change — the
  * administrator phrase, which opens the new-password pad ([ResetPin]).
  */
-private enum class Stage { Gate, Create, Admin, ResetPin, Settings, Pairing }
+private enum class Stage { Gate, Create, Admin, ResetPin, Settings, Pairing, Days }
 
 /**
  * [PinPad] with the parental module's rules fixed: 8 to 12 digits, no arrow sequences (an arrow
@@ -250,6 +264,7 @@ private fun SettingsPage(
     ui: Parental.Ui,
     signal: PlaybackSignal.Level?,
     onLimits: (Limits) -> Unit,
+    onOpenDays: () -> Unit,
     onChangePin: () -> Unit,
     onPairPhone: () -> Unit,
     onExit: () -> Unit,
@@ -257,7 +272,7 @@ private fun SettingsPage(
     // The note under the cards follows the row that has focus, as in tvOS Settings. The daily row
     // is the only one whose arrows do something other than the obvious, so its note is the one
     // drawn in the brighter grey.
-    var note by remember { mutableStateOf(R.string.parental_note_daily) }
+    var note by remember { mutableStateOf(R.string.parental_note_days) }
     var strong by remember { mutableStateOf(true) }
     // 严格模式 and its ticket length, read when the page is opened. Written straight to the store as
     // the row is used — the guard and the clock read the same two values, so a page-local copy would
@@ -289,12 +304,17 @@ private fun SettingsPage(
             Spacer(Modifier.height(12.dp))
 
             Group {
-                DailyRow(
-                    minutes = ui.limits.dailyMinutes,
+                // 每日观看时长 opens the week rather than stepping here (2026-12-06): seven values
+                // do not fit on one row, and the row itself has no room for a weekday selector.
+                // What it shows is today's, which is the number that decides whether the screen
+                // locks tonight.
+                ActionRow(
+                    label = R.string.parental_daily,
+                    value = stringResource(R.string.parental_daily_today, durationText(todayMinutes(ui.limits))),
+                    first = true,
+                    onClick = onOpenDays,
                     focusRequester = dailyFocus,
-                    onChange = { onLimits(ui.limits.copy(dailyMinutes = it)) },
-                    onFocused = { note = R.string.parental_note_daily; strong = true },
-                )
+                ) { note = R.string.parental_note_days; strong = true }
                 SettingRow(R.string.parental_session, first = false) {
                     val text = if (ui.limits.sessionMinutes == 0) {
                         stringResource(R.string.parental_unlimited)
@@ -491,10 +511,16 @@ private fun Reading(label: Int, value: String, of: String?, fraction: Float?) {
  * other row's). Left and right move the value, up and down — and OK, which is easier to press on a
  * remote — move between the two halves. Because left and right are taken, only one half is white at
  * a time, and the note below says how it works.
+ *
+ * One of these per weekday on [DaysPage]; [label] is the day, [today] marks the one being counted
+ * right now.
  */
 @Composable
 private fun DailyRow(
     minutes: Int,
+    label: Int,
+    first: Boolean,
+    today: Boolean,
     focusRequester: FocusRequester,
     onChange: (Int) -> Unit,
     onFocused: () -> Unit,
@@ -502,7 +528,7 @@ private fun DailyRow(
     val hours = minutes / 60
     val mins = minutes % 60
     val minutesFocus = remember { FocusRequester() }
-    SettingRow(R.string.parental_daily, first = true) {
+    SettingRow(label, first = first, suffix = if (today) stringResource(R.string.parental_today) else null) {
         Row(
             Modifier.clip(RoundedCornerShape(11.dp)).background(Palette.Fill).padding(2.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -645,6 +671,76 @@ private fun Stepper(
     }
 }
 
+/**
+ * 每日观看时长, one row per weekday (docs/PARENTAL.md, 按周设置). It is a page rather than a row
+ * because seven controls would not fit beside 单次 and 间隔, and because the weekday being edited has
+ * to be readable at a glance — a single row that cycled through the week looked like it changed all
+ * of them.
+ *
+ * The rows are edited one at a time and written as they are made ([Limits.withDaily]), so leaving
+ * with Back loses nothing.
+ */
+@Composable
+private fun DaysPage(
+    limits: Limits,
+    onLimits: (Limits) -> Unit,
+) {
+    val today = todayWeekday()
+    val focusers = remember { List(ParentalStore.WEEK_DAYS) { FocusRequester() } }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        runCatching { focusers.first().requestFocus() }
+    }
+    Box(
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier
+                .width(660.dp)
+                .consumeTaps()
+                .liquidGlass(28.dp)
+                .padding(horizontal = 24.dp, vertical = 16.dp),
+        ) {
+            BasicText(stringResource(R.string.parental_daily), style = Type.LargeTitle.copy(fontSize = 24.sp))
+            Spacer(Modifier.height(4.dp))
+            BasicText(stringResource(R.string.parental_note_days), style = Type.Caption, maxLines = 2)
+            Spacer(Modifier.height(12.dp))
+            Group {
+                for (weekday in 1..ParentalStore.WEEK_DAYS) {
+                    DailyRow(
+                        minutes = limits.dailyMinutesFor(weekday),
+                        label = weekdayLabel(weekday),
+                        first = weekday == 1,
+                        today = weekday == today,
+                        focusRequester = focusers[weekday - 1],
+                        onChange = { onLimits(limits.withDaily(weekday, it)) },
+                        onFocused = { },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** The weekday the counters are on, from the same day key they use: the day turns at 04:00. */
+private fun todayWeekday(): Int =
+    ParentalStore.weekdayOf(ParentalStore.dayKey(System.currentTimeMillis()))
+
+/** Today's minutes out of the seven, for the row that opens [DaysPage]. */
+private fun todayMinutes(limits: Limits): Int = limits.dailyMinutesFor(todayWeekday())
+
+/** ISO weekday → the row's name. */
+private fun weekdayLabel(weekday: Int): Int = when (weekday) {
+    1 -> R.string.parental_week_mon
+    2 -> R.string.parental_week_tue
+    3 -> R.string.parental_week_wed
+    4 -> R.string.parental_week_thu
+    5 -> R.string.parental_week_fri
+    6 -> R.string.parental_week_sat
+    else -> R.string.parental_week_sun
+}
+
 /** A row that goes somewhere rather than setting a value. */
 @Composable
 private fun ActionRow(
@@ -652,6 +748,7 @@ private fun ActionRow(
     value: String,
     first: Boolean,
     onClick: () -> Unit,
+    focusRequester: FocusRequester? = null,
     onFocused: () -> Unit,
 ) {
     if (!first) Hairline()
@@ -664,7 +761,7 @@ private fun ActionRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         BasicText(stringResource(label), style = Type.Body, modifier = Modifier.weight(1f), maxLines = 1)
-        Pressable(onClick = onClick, focusedScale = 1.04f) { state ->
+        Pressable(onClick = onClick, focusRequester = focusRequester, focusedScale = 1.04f) { state ->
             val bg by animateColorAsState(
                 if (state.focused) Palette.Focus else Palette.Fill,
                 tween(140, easing = Motion.EaseOut), label = "action-row",
@@ -688,6 +785,8 @@ private fun SettingRow(
     label: Int,
     first: Boolean,
     dimmed: Boolean = false,
+    /** A caption after the name, for the day the counters are on (本周的今天). */
+    suffix: String? = null,
     control: @Composable () -> Unit,
 ) {
     if (!first) Hairline()
@@ -695,12 +794,17 @@ private fun SettingRow(
         Modifier.fillMaxWidth().height(ROW).padding(start = 18.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BasicText(
-            stringResource(label),
-            style = Type.Body.copy(color = if (dimmed) Palette.TertiaryLabel else Palette.Label),
-            modifier = Modifier.weight(1f),
-            maxLines = 1,
-        )
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            BasicText(
+                stringResource(label),
+                style = Type.Body.copy(color = if (dimmed) Palette.TertiaryLabel else Palette.Label),
+                maxLines = 1,
+            )
+            if (suffix != null) {
+                Spacer(Modifier.width(7.dp))
+                BasicText(suffix, style = Type.Caption.copy(color = Palette.Green), maxLines = 1)
+            }
+        }
         control()
     }
 }

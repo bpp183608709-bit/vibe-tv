@@ -269,6 +269,16 @@
     <string name="parental_exit">退出家长模块</string>
     <string name="parental_exit_value">需密码再次进入</string>
     <string name="parental_note_daily">每天累计的观看时长，到点锁屏。0 小时 0 分钟表示不限制。左右调值，上下（或 OK）在时/分之间切换。</string>
+    <string name="parental_daily_today">今天 %1$s</string>
+    <string name="parental_today">今天</string>
+    <string name="parental_note_days">周一到周日可以分别设置，今天按今天那天的额度计。左右调值，上下（或 OK）在时/分之间切换。</string>
+    <string name="parental_week_mon">周一</string>
+    <string name="parental_week_tue">周二</string>
+    <string name="parental_week_wed">周三</string>
+    <string name="parental_week_thu">周四</string>
+    <string name="parental_week_fri">周五</string>
+    <string name="parental_week_sat">周六</string>
+    <string name="parental_week_sun">周日</string>
     <string name="parental_note_session">连续观看达到这个时长后锁屏，进入休息倒计时。0 表示不限制。</string>
     <string name="parental_note_interval">单次到点后必须等这么久才能继续。单次设为不限时，此项不会触发。</string>
     <string name="parental_note_interval_off">单次设为「不限」时，间隔不会触发。要启用间隔，请先把单次设为 15 分钟以上。</string>

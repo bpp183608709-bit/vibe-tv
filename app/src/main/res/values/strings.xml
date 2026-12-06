@@ -270,6 +270,16 @@
     <string name="parental_exit">Leave Parental Controls</string>
     <string name="parental_exit_value">Password to come back</string>
     <string name="parental_note_daily">Time played today; the screen locks when it runs out. 0 h 0 min means no limit. Left and right set the value; up and down, or OK, switch between hours and minutes.</string>
+    <string name="parental_daily_today">Today %1$s</string>
+    <string name="parental_today">today</string>
+    <string name="parental_note_days">Each day of the week has its own limit; today counts against today\'s. Left and right set the value; up and down, or OK, switch between hours and minutes.</string>
+    <string name="parental_week_mon">Mon</string>
+    <string name="parental_week_tue">Tue</string>
+    <string name="parental_week_wed">Wed</string>
+    <string name="parental_week_thu">Thu</string>
+    <string name="parental_week_fri">Fri</string>
+    <string name="parental_week_sat">Sat</string>
+    <string name="parental_week_sun">Sun</string>
     <string name="parental_note_session">The screen locks after this much watching in a row, and a break follows. 0 means no limit.</string>
     <string name="parental_note_interval">The break to sit out before watching again, after a session runs out. With the session time unlimited it never triggers.</string>
     <string name="parental_note_interval_off">The break never triggers while the session time is unlimited. Set it to 15 minutes or more first.</string>
