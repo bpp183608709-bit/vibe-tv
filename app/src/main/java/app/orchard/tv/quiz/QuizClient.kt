@@ -187,6 +187,12 @@ object QuizClient {
         val dailyMinutes: Int,
         val sessionMinutes: Int,
         val intervalMinutes: Int,
+        /**
+         * The seven daily budgets, Monday first, or null when the server did not send them (an older
+         * server, or a page that only knows the single value). [dailyMinutes] is then the whole
+         * story: Monday's, from before the week was separate.
+         */
+        val dailyByWeekday: List<Int>? = null,
     )
 
     /** What `/v1/heartbeat` answered: the counter the server kept, whether a phone is still bound,
@@ -234,6 +240,9 @@ object QuizClient {
             dailyMinutes = config.optInt("daily_minutes", -1),
             sessionMinutes = config.optInt("session_minutes", -1),
             intervalMinutes = config.optInt("interval_minutes", -1),
+            dailyByWeekday = config.optJSONArray("daily_by_weekday")?.let { array ->
+                (0 until ParentalStore.WEEK_DAYS).map { array.optInt(it, -1) }
+            }?.takeIf { days -> days.all { it >= 0 } },
         )
     }
 
@@ -263,7 +272,10 @@ object QuizClient {
             put(
                 "config",
                 JSONObject().apply {
+                    // Monday's value stays in the old key: an older server reads that one, and it is
+                    // what its single daily row edits.
                     put("daily_minutes", limits.dailyMinutes)
+                    put("daily_by_weekday", JSONArray(limits.dailyByWeekday))
                     put("session_minutes", limits.sessionMinutes)
                     put("interval_minutes", limits.intervalMinutes)
                 },

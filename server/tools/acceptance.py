@@ -1294,46 +1294,62 @@ def main(argv: list[str] | None = None) -> int:
 
         # ---- settings: version, the TV's poll, and who wrote last ----
         status, body = phone.call("GET", f"/v1/h5/config?device_id={bound}")
+        # Monday to Thursday unlimited, Friday to Sunday an hour (docs/PARENTAL.md, 按周设置);
+        # `daily_minutes` is Monday's, kept for televisions that only know the single value.
         check("a fresh television has the default limits",
-              status == 200 and body["version"] == 0 and body["config"]["daily_minutes"] == 60,
+              status == 200 and body["version"] == 0
+              and body["config"]["daily_by_weekday"] == [0, 0, 0, 0, 60, 60, 60]
+              and body["config"]["daily_minutes"] == 0,
               f"{status} {body}")
 
         status, body = phone.call("PUT", f"/v1/h5/config?device_id={bound}", {"config": {"daily_minutes": 45}})
+        # One number from an older page means the whole week.
         check("writing a setting bumps the version",
-              status == 200 and body["version"] == 1 and body["config"]["daily_minutes"] == 45,
+              status == 200 and body["version"] == 1 and body["config"]["daily_minutes"] == 45
+              and body["config"]["daily_by_weekday"] == [45] * 7,
+              f"{status} {body}")
+
+        status, body = phone.call("PUT", f"/v1/h5/config?device_id={bound}",
+                                  {"config": {"daily_by_weekday": [0, 0, 0, 0, 60, 60, 120]}})
+        check("a week is stored whole, with Monday's value beside it",
+              status == 200 and body["version"] == 2
+              and body["config"]["daily_by_weekday"] == [0, 0, 0, 0, 60, 60, 120]
+              and body["config"]["daily_minutes"] == 0,
               f"{status} {body}")
 
         status, body = http("GET", f"/v1/config?device_id={bound}&version=0")
         check("the television is told the limits changed",
-              body.get("changed") is True and body["config"]["daily_minutes"] == 45, str(body))
+              body.get("changed") is True
+              and body["config"]["daily_by_weekday"] == [0, 0, 0, 0, 60, 60, 120], str(body))
 
-        status, body = http("GET", f"/v1/config?device_id={bound}&version=1")
+        status, body = http("GET", f"/v1/config?device_id={bound}&version=2")
         check("and is told nothing when its copy is current",
               body.get("changed") is False, str(body))
 
-        # The television's own settings page: it has applied v1, and now holds 90 minutes instead.
+        # The television's own settings page: it has applied v2, and now holds 90 minutes instead.
         status, body = http("POST", "/v1/heartbeat", {
-            "device_id": bound, "day_key": DAY, "used_ms": 1_200_000, "config_version": 1,
+            "device_id": bound, "day_key": DAY, "used_ms": 1_200_000, "config_version": 2,
             "config": {"daily_minutes": 90, "session_minutes": 30, "interval_minutes": 20},
         })
         check("a TV that moved a number is taken at its word",
-              body["config"]["daily_minutes"] == 90 and body["config_version"] == 2, str(body))
+              body["config"]["daily_minutes"] == 90 and body["config_version"] == 3
+              and body["config"]["daily_by_weekday"] == [90] * 7, str(body))
 
         # A television that is behind must not write back: otherwise the half-hourly beat would undo
         # whatever the parent changed on the phone, and nobody would know why.
         status, body = http("POST", "/v1/heartbeat", {
-            "device_id": bound, "day_key": DAY, "used_ms": 1_320_000, "config_version": 1,
+            "device_id": bound, "day_key": DAY, "used_ms": 1_320_000, "config_version": 2,
             "config": {"daily_minutes": 60, "session_minutes": 30, "interval_minutes": 20},
         })
         check("a television that is behind does not undo the phone",
-              body["config"]["daily_minutes"] == 90 and body["config_version"] == 2, str(body))
+              body["config"]["daily_minutes"] == 90 and body["config_version"] == 3, str(body))
 
         probe = Database(dsn)
         probe.connect()
         sources = [row["source"] for row in probe.query(
             "SELECT source FROM config_audit WHERE device_id = ? ORDER BY id", (bound,))]
         probe.close()
-        check("both ends' writes are in the audit", sources == ["h5", "tv"], str(sources))
+        check("both ends' writes are in the audit", sources == ["h5", "h5", "tv"], str(sources))
 
         # ---- what the parent reads ----
         status, body = phone.call("GET", f"/v1/h5/summary?day_key={DAY}&device_id={bound}")

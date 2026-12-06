@@ -97,6 +97,7 @@ const TEXTS = {
       unlimited: '不限', minutes: '{n} 分钟', hours: '{h} 小时', hoursMinutes: '{h} 小时 {m} 分钟',
       saved: '已保存', delay: '电视开着的话，五分钟内会应用。',
       noteDaily: '设成「不限」就是这一天不封顶。',
+      days: ['周一', '周二', '周三', '周四', '周五', '周六', '周日'],
       noteSession: '单次时长设成「不限」时，间隔不会触发。',
       noteInterval: '看满单次时长后要休息多久。',
       unpair: '解绑这台手机',
@@ -246,6 +247,7 @@ const TEXTS = {
       unlimited: 'No limit', minutes: '{n} min', hours: '{h} h', hoursMinutes: '{h} h {m} min',
       saved: 'Saved', delay: 'Applies within five minutes while the TV is on.',
       noteDaily: 'No limit means the day is not capped.',
+      days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
       noteSession: 'With no session limit the break never triggers.',
       noteInterval: 'How long the break lasts after a session.',
       unpair: 'Unpair this phone',
@@ -396,6 +398,7 @@ const TEXTS = {
       unlimited: 'Без ограничений', minutes: '{n} мин', hours: '{h} ч', hoursMinutes: '{h} ч {m} мин',
       saved: 'Сохранено', delay: 'Применится в течение пяти минут, если телевизор включён.',
       noteDaily: '«Без ограничений» — день не ограничен.',
+      days: ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'],
       noteSession: 'Если сеанс без ограничения, перерыв не наступит.',
       noteInterval: 'Сколько длится перерыв после сеанса.',
       unpair: 'Отвязать этот телефон',
@@ -498,6 +501,7 @@ const TEXTS = {
       unlimited: 'Без обмежень', minutes: '{n} хв', hours: '{h} год', hoursMinutes: '{h} год {m} хв',
       saved: 'Збережено', delay: 'Застосується протягом п’яти хвилин, якщо телевізор увімкнений.',
       noteDaily: '«Без обмежень» — день не обмежений.',
+      days: ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'],
       noteSession: 'Якщо сеанс без обмеження, перерва не настане.',
       noteInterval: 'Скільки триває перерва після сеансу.',
       unpair: 'Від’єднати цей телефон',
@@ -600,6 +604,7 @@ const TEXTS = {
       unlimited: 'Шектеусіз', minutes: '{n} мин', hours: '{h} сағ', hoursMinutes: '{h} сағ {m} мин',
       saved: 'Сақталды', delay: 'Теледидар қосулы болса, бес минут ішінде қолданылады.',
       noteDaily: '«Шектеусіз» — күн шектелмейді.',
+      days: ['Дс', 'Сс', 'Ср', 'Бс', 'Жм', 'Сн', 'Жс'],
       noteSession: 'Сеанс шектеусіз болса, үзіліс басталмайды.',
       noteInterval: 'Сеанстан кейінгі үзіліс қаншаға созылады.',
       unpair: 'Бұл телефонды ажырату',
@@ -1363,11 +1368,45 @@ const STEP = { daily_minutes: 15, session_minutes: 15, interval_minutes: 10 };
 const MIN = { daily_minutes: 0, session_minutes: 0, interval_minutes: 10 };
 const MAX = { daily_minutes: 720, session_minutes: 60, interval_minutes: 60 };
 
+// The seven daily budgets are edited one row per day (docs/PARENTAL.md, 按周设置). They are kept in
+// the draft as `day0`..`day6` — Monday first, the order the server stores them — and put back
+// together as one array when the draft is sent, so the shared stepper code below needs no special
+// case beyond the key names.
+const DAY_KEYS = ['day0', 'day1', 'day2', 'day3', 'day4', 'day5', 'day6'];
+DAY_KEYS.forEach(key => { STEP[key] = 15; MIN[key] = 0; MAX[key] = 720; });
+
+/** The server's seven values, with an older config's single daily value spread over them. */
+function weekOf(config) {
+  const week = Array.isArray(config.daily_by_weekday) ? config.daily_by_weekday : null;
+  if (week && week.length === 7) return week.slice();
+  const single = Number(config.daily_minutes ?? 0);
+  return Array(7).fill(single);
+}
+
+/** What the steppers edit: the three numbers, with the week flattened into day0..day6. */
+function draftOf(config) {
+  const week = weekOf(config);
+  const out = { session_minutes: config.session_minutes, interval_minutes: config.interval_minutes };
+  DAY_KEYS.forEach((key, i) => { out[key] = week[i]; });
+  return out;
+}
+
+/** The draft as the server wants it: the week as one array, Monday's value alongside it. */
+function configOf(draft) {
+  const week = DAY_KEYS.map(key => Number(draft[key]) || 0);
+  return {
+    daily_by_weekday: week,
+    daily_minutes: week[0],
+    session_minutes: Number(draft.session_minutes),
+    interval_minutes: Number(draft.interval_minutes),
+  };
+}
+
 // The TV's daily row keeps one stop below the quarter-hours: 1 minute, for reaching the lock screen
 // in a minute (docs/PARENTAL.md, 设置项). Step onto the same numbers, so 1 ∓ 15 is never 16 and
 // never below zero — and the buttons offer 1 → 0 rather than greying "−" out at 1.
 function nextSetting(key, value, delta) {
-  if (key === 'daily_minutes') {
+  if (key === 'daily_minutes' || DAY_KEYS.includes(key)) {
     if (delta > 0 && value === 1) return 15;
     if (delta < 0 && value === 15) return 1;
     if (delta < 0 && value === 1) return 0;
@@ -1380,8 +1419,9 @@ function renderSettings(config) {
   // Whether the account has a question yet: the row says so, because "not set" is the state that
   // makes a forgotten password unrecoverable, and nothing else on this page hints at it.
   const hasQuestion = !!(me && me.account && me.account.has_question);
+  const values = draftOf(config);
   const row = (key, label, note) => {
-    const value = config[key];
+    const value = values[key];
     const down = nextSetting(key, value, -1) >= MIN[key];
     const up = nextSetting(key, value, 1) <= MAX[key];
     return `<div class="row">
@@ -1391,11 +1431,14 @@ function renderSettings(config) {
         <span class="val">${esc(fmtMinutes(value))}</span>
         <button type="button" data-step="${key}" data-delta="1" ${up ? '' : 'disabled'} aria-label="+">+</button>
       </span></div>
-      <p class="footer-note" style="margin:-4px 0 10px">${esc(note)}</p>`;
+      ${note ? `<p class="footer-note" style="margin:-4px 0 10px">${esc(note)}</p>` : ''}`;
   };
 
-  return `<div class="card"><div class="kv">
-      ${row('daily_minutes', s.daily, s.noteDaily)}
+  const days = s.days || [];
+  return `<div class="card"><h2>${esc(s.daily)}</h2><div class="kv">
+      ${DAY_KEYS.map((key, i) => row(key, days[i] || '', i === 0 ? s.noteDaily : '')).join('')}
+    </div></div>
+    <div class="card"><div class="kv">
       ${row('session_minutes', s.session, s.noteSession)}
       ${row('interval_minutes', s.interval, s.noteInterval)}
     </div></div>
@@ -2076,7 +2119,7 @@ let saveTimer = null;
 let draft = null;
 
 function bindSettings(data) {
-  draft = { ...data.config };
+  draft = draftOf(data.config);
 
   $$('[data-step]').forEach(button => {
     button.addEventListener('click', () => {
@@ -2124,7 +2167,7 @@ function queueSave() {
   saveTimer = setTimeout(async () => {
     try {
       const result = await api(`/v1/h5/config?device_id=${encodeURIComponent(deviceId)}`,
-        { method: 'PUT', body: { config: draft } });
+        { method: 'PUT', body: { config: configOf(draft) } });
       cache.settings = { version: result.version, config: result.config, updated_at: null };
       toast(T().settings.saved);
     } catch (err) {

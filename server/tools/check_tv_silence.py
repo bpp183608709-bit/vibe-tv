@@ -60,6 +60,9 @@ WIRE_KEYS = frozenset({
     "key", "type", "status", "message",
     # settings and pairing, which predate this feature
     "config", "pair_code", "name", "error", "detail",
+    # the seven daily budgets (docs/PARENTAL.md, 按周设置): the parent's limits, read by the settings
+    # page's sync. Nothing about a question or a topic, and nothing a child could be shown.
+    "daily_by_weekday",
     # the television's own bearer secret, read once from `pair/start` and written to its preferences.
     # Admissible because it never reaches a screen, a log line or a URL: it is the one thing on this
     # list that is about the television rather than about the child.

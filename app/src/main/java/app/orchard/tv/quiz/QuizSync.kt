@@ -111,10 +111,18 @@ object QuizSync {
         // A negative number is the server's way of saying it did not send that key; keep what we have.
         if (remote.dailyMinutes < 0 || remote.sessionMinutes < 0 || remote.intervalMinutes < 0) return
 
+        // Seven values when the server has them. An older server sends only Monday's: it is adopted
+        // on every day only when it actually changed, because otherwise each five-minute pull would
+        // flatten a week the parent had set on the television.
+        val base = Parental.ui.limits
+        val days = remote.dailyByWeekday
+            ?: if (remote.dailyMinutes != base.dailyMinutes) List(ParentalStore.WEEK_DAYS) { remote.dailyMinutes }
+            else base.dailyByWeekday
         val next = ParentalStore.Limits(
-            dailyMinutes = remote.dailyMinutes,
+            dailyMinutes = days[0],
             sessionMinutes = remote.sessionMinutes,
             intervalMinutes = remote.intervalMinutes,
+            dailyByWeekday = days,
         ).clamped()
         main.post {
             // Applied here, on the main thread, because the timer is driven by the one-second tick.
@@ -125,7 +133,8 @@ object QuizSync {
         }
         DiagLog.i(
             "quiz: config v${remote.version} applied " +
-                "daily=${next.dailyMinutes} session=${next.sessionMinutes} interval=${next.intervalMinutes}",
+                "days=${next.dailyByWeekday.joinToString(",")} " +
+                "session=${next.sessionMinutes} interval=${next.intervalMinutes}",
         )
     }
 

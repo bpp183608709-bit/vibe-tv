@@ -60,7 +60,15 @@ SESSION_MAX_AGE_S = 365 * 24 * 3600
 
 #: The three numbers the phone can change, in minutes. Names match `ParentalStore`'s preference keys
 #: and the H5's JSON, so nothing has to be translated at either end.
-CONFIG_KEYS = ("daily_minutes", "session_minutes", "interval_minutes")
+#:
+#: `daily_by_weekday` (2026-12-06) is the daily budget for each day of the week, Monday first: the
+#: television counts a different limit on a Friday than on a Tuesday. `daily_minutes` stays as
+#: Monday's value — older televisions and the acceptance script read that one, and it is kept equal
+#: to the first entry here so the two can never disagree.
+CONFIG_KEYS = ("daily_minutes", "session_minutes", "interval_minutes", "daily_by_weekday")
+
+#: Seven whole days of it.
+WEEK_DAYS = 7
 
 #: Ranges copied from `ParentalStore.Limits.clamped()`. If they ever change there, change them here:
 #: the phone accepts what the TV accepts, or the parent sets a value the TV silently clamps away.
@@ -70,8 +78,18 @@ CONFIG_RANGE = {
     "interval_minutes": (10, 60),       # never 0: with no session limit nothing could follow it
 }
 
-#: What a device that has never been configured looks like. 60 minutes a day is G1.
-DEFAULT_CONFIG = {"daily_minutes": 60, "session_minutes": 30, "interval_minutes": 20}
+#: The seven daily budgets a device starts from: Monday to Thursday unlimited, Friday to Sunday an
+#: hour (the owner's week, 2026-12-06). A device that had a single daily value from before keeps it
+#: on every day instead — see `config_of`.
+DEFAULT_DAILY_BY_WEEKDAY = (0, 0, 0, 0, 60, 60, 60)
+
+#: What a device that has never been configured looks like. The single daily value is Monday's.
+DEFAULT_CONFIG = {
+    "daily_minutes": DEFAULT_DAILY_BY_WEEKDAY[0],
+    "daily_by_weekday": list(DEFAULT_DAILY_BY_WEEKDAY),
+    "session_minutes": 30,
+    "interval_minutes": 20,
+}
 
 #: What "weak" means on this page. Same predicate the picker uses (`mix.assess`): enough samples to be
 #: judged, and level ≤ 1. Imported rather than written down again, because a page that lists topics the
@@ -119,6 +137,41 @@ def _day(day_key: str) -> datetime.date:
         return datetime.date.fromisoformat(day_key)
     except (TypeError, ValueError) as exc:
         raise GradeError("bad-day-key", 400, "day_key must be YYYY-MM-DD") from exc
+
+
+def _week(value) -> list[int] | None:
+    """Seven whole minutes, Monday first, or None when the value is not one of those.
+
+    Booleans are refused on purpose: JSON's `true` is an int in Python, and a day set to `true`
+    would read as one minute.
+    """
+    if not isinstance(value, (list, tuple)) or len(value) != WEEK_DAYS:
+        return None
+    low, high = CONFIG_RANGE["daily_minutes"]
+    out: list[int] = []
+    for item in value:
+        if isinstance(item, bool) or not isinstance(item, int):
+            return None
+        if not low <= item <= high:
+            return None
+        out.append(item)
+    return out
+
+
+def _budget_minutes(day_key: str, config: dict) -> int:
+    """The daily budget a `day_key` is measured against: its weekday's entry, Monday first.
+
+    An unreadable key or a config from before the week was separate falls back to the single value,
+    which is what every older television counts by anyway.
+    """
+    week = _week(config.get("daily_by_weekday"))
+    if week is None:
+        return int(config.get("daily_minutes") or 0)
+    try:
+        weekday = datetime.date.fromisoformat(day_key).weekday()
+    except (TypeError, ValueError):
+        return int(config.get("daily_minutes") or 0)
+    return week[weekday]
 
 
 def _recent_days(day_key: str, count: int) -> list[str]:
@@ -344,9 +397,24 @@ class H5:
             stored = json.loads(row["config_json"])
         except (TypeError, ValueError):
             stored = {}
+        if not isinstance(stored, dict):
+            stored = {}
+        known = {k: stored[k] for k in CONFIG_KEYS if k in stored}
+        merged = {**DEFAULT_CONFIG, **known}
+        # A device configured before the week was separate has one daily value. It is kept on all
+        # seven days when it was a real limit; a device that had none gets the default week, which is
+        # what the television's own store does (docs/PARENTAL.md, 按周设置).
+        week = _week(known.get("daily_by_weekday"))
+        if week is None:
+            legacy = known.get("daily_minutes")
+            week = [legacy] * WEEK_DAYS if isinstance(legacy, int) and legacy > 0 and not isinstance(legacy, bool) \
+                else list(DEFAULT_DAILY_BY_WEEKDAY)
+        merged["daily_by_weekday"] = week
+        # Monday's value, which older clients read: one source of truth, not two.
+        merged["daily_minutes"] = week[0]
         return {
             "version": int(row["version"]),
-            "config": {**DEFAULT_CONFIG, **{k: stored[k] for k in CONFIG_KEYS if k in stored}},
+            "config": merged,
             "updated_at": row["updated_at"],
         }
 
@@ -365,9 +433,18 @@ class H5:
         if not isinstance(incoming, dict):
             raise GradeError("bad-config", 400, "config must be an object")
 
-        clean: dict[str, int] = {}
+        clean: dict[str, object] = {}
         for key in CONFIG_KEYS:
             if key not in incoming:
+                continue
+            if key == "daily_by_weekday":
+                week = _week(incoming[key])
+                if week is None:
+                    raise GradeError(
+                        "bad-config", 400,
+                        "daily_by_weekday must be seven minutes between 0 and 720",
+                    )
+                clean[key] = week
                 continue
             try:
                 value = int(incoming[key])
@@ -382,6 +459,12 @@ class H5:
 
         before = self.config_of(device_id)
         merged = {**before["config"], **clean}
+        # The week and Monday's value are one setting in two shapes: a page that sent only one of
+        # them means the same thing for the whole week.
+        if "daily_by_weekday" in clean:
+            merged["daily_minutes"] = clean["daily_by_weekday"][0]
+        elif "daily_minutes" in clean:
+            merged["daily_by_weekday"] = [clean["daily_minutes"]] * WEEK_DAYS
         version = before["version"]
         now_iso = limits.to_iso(now_ms)
 
@@ -424,7 +507,7 @@ class H5:
         row = self.db.query_one(
             "SELECT * FROM daily_state WHERE device_id = ? AND day_key = ?", (device_id, day_key)
         )
-        budget_ms = int(config["daily_minutes"]) * 60_000
+        budget_ms = _budget_minutes(day_key, config) * 60_000
         # The TV's own counters are what the parent sees; the server's are what stop a fourth group.
         # Both are reported, separately, so a small disagreement is visible rather than mysterious.
         used_ms = None
@@ -1309,8 +1392,13 @@ class H5:
         if posted_version != current["version"]:
             return
 
-        clean: dict[str, int] = {}
+        clean: dict[str, object] = {}
         for key in CONFIG_KEYS:
+            if key == "daily_by_weekday":
+                week = _week(posted.get(key))
+                if week is not None:
+                    clean[key] = week
+                continue
             value = posted.get(key)
             if isinstance(value, int) and not isinstance(value, bool):
                 low, high = CONFIG_RANGE[key]
@@ -1318,6 +1406,10 @@ class H5:
         changed = {k: v for k, v in clean.items() if current["config"].get(k) != v}
         if not changed:
             return
+        # A television from before the week was separate sends only Monday's number: it is the whole
+        # week then, which is what its own single row meant.
+        if "daily_by_weekday" not in changed and "daily_minutes" in changed:
+            changed["daily_by_weekday"] = [changed["daily_minutes"]] * WEEK_DAYS
         # Straight to `put_config`: it validates, bumps the version and writes the audit line in one
         # transaction, and the TV is a legitimate source of these three numbers (the remote is the
         # normal way they are changed at home).
