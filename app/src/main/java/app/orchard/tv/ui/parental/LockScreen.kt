@@ -109,11 +109,15 @@ fun ParentalLockScreen(ui: Parental.Ui, leftSec: Int, coolSec: Int, onQuiz: () -
             )
         }
 
-        Reveal(5, Modifier.align(Alignment.BottomCenter).padding(bottom = 22.dp)) {
-            BasicText(
-                stringResource(R.string.parental_lock_foot),
-                style = Type.Caption.copy(color = Palette.Label.copy(alpha = 0.30f), textAlign = TextAlign.Center),
-            )
+        // The foot line explains how to get past this screen; with the password already accepted and
+        // the actions up, it is answered, and the rows now reach down to where it sits.
+        if (!portal) {
+            Reveal(5, Modifier.align(Alignment.BottomCenter).padding(bottom = 22.dp)) {
+                BasicText(
+                    stringResource(R.string.parental_lock_foot),
+                    style = Type.Caption.copy(color = Palette.Label.copy(alpha = 0.30f), textAlign = TextAlign.Center),
+                )
+            }
         }
     }
 
@@ -347,9 +351,9 @@ private fun BoxScope.ParentActions(
         Modifier.align(Alignment.Center).width(620.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Reveal(0) { ScreenIcon(Glyph.Shield, Palette.Green, box = 56.dp, glyphSize = 24.dp) }
-        Spacer(Modifier.height(10.dp))
-        Reveal(1) {
+        // No icon here: five actions and a way back already fill the 540dp canvas, and a badge at the
+        // top of the screen would sit under it (seen on the Xiaomi TV, 2026-12-07).
+        Reveal(0) {
             BasicText(
                 stringResource(R.string.parental_lock_portal_title),
                 style = Type.LargeTitle.copy(fontSize = 24.sp, fontWeight = FontWeight.W600, textAlign = TextAlign.Center),
@@ -358,7 +362,7 @@ private fun BoxScope.ParentActions(
         Spacer(Modifier.height(6.dp))
         // The same line the screen behind it carries: a parent who has just typed the password still
         // needs to know what today looks like before choosing a number.
-        Reveal(2) {
+        Reveal(1) {
             BasicText(
                 emphasised(
                     dailyWhy(ui),
@@ -367,7 +371,7 @@ private fun BoxScope.ParentActions(
             )
         }
         Spacer(Modifier.height(14.dp))
-        Reveal(3) {
+        Reveal(2) {
             Column(Modifier.width(340.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 GroupLabel(stringResource(R.string.parental_lock_watch_group))
                 // A window stops the clock: nothing is counted and nothing locks, the session limit
@@ -414,8 +418,9 @@ private fun BoxScope.ParentActions(
     }
 }
 
-/** Five rows and a way back have to fit an uncropped 540dp: 46 rather than the usual 50. */
-private val ROW_HEIGHT = 46.dp
+/** Five rows, a way back and two group labels have to fit an uncropped 540dp, clear of the badge
+ *  at the top and the line at the foot: 42 rather than the usual 50 (Xiaomi TV, 2026-12-07). */
+private val ROW_HEIGHT = 42.dp
 
 /** A quiet line over a group of rows; the grouping is the message, so it stays uncoloured. */
 @Composable
@@ -423,7 +428,7 @@ private fun GroupLabel(text: String) {
     BasicText(
         text,
         modifier = Modifier.padding(start = 4.dp),
-        style = Type.Headline.copy(color = Palette.SecondaryLabel),
+        style = Type.Body.copy(color = Palette.SecondaryLabel),
     )
 }
 
