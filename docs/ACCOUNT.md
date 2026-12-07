@@ -185,3 +185,35 @@ account_device(account_id, device_id, bound_at, PRIMARY KEY(account_id, device_i
 `recovery_question` 是后加的列，**已有账号的值是 NULL**。为此加了 `POST /v1/auth/question/set`
 （设置页「找回问题」）：老账号补上，设错的也能改。没有它就等于给老账号判了「永远找不回」。
 注册时跳过问题的账号走的是同一个入口——两条路都通向「这个账号现在能找回了」。
+
+## 12. 当前形态核对（2026-12-07）
+
+写这一节的原因：电视上的配对页在一个版本里还指着 IP，而手机打开又不是登录页，容易被读成
+「账号功能没上线」。四处实测如下，数字都是当天的。
+
+| 处 | 实测 |
+|---|---|
+| 代码 | `server/app/auth.py` 与 `api.py` 的 `/v1/auth/*` 12 条路由、`h5.py` 的 `pair` / `unpair` 都在；`server/web/` 的 `#screen-auth` 是登录/注册/升级/密保的同一个表单 |
+| 线上 443 | `app.js` 与仓库 `server/web/app.js` **sha256 相同**（`0b43bf8f…`，122 009 字节）；无 cookie 的 `GET /v1/auth/me` → `401 {"error":"not-signed-in"}` |
+| 三个入口 | `https://tvparent.vibedemo.cn/`、`https://47.95.198.148/`、`https://47.95.198.148:9443/` 都是同一份 11 172 字节的页面，都含 `screen-auth` —— 一个进程三个监听，路由不分端口（`api.py: serve`）。8443 自 11-19 起不再监听 |
+| 电视 | 1.78（97）起配对页显示 `QuizConfig.webUrl`（`https://tvparent.vibedemo.cn`）；**1.77 及以前显示 `QuizConfig.baseUrl`（`https://47.95.198.148:9443`）**，`git show 9bdc4e2^` 可证。已装的 1.79 APK 的 dex 里域名出现 2 次（baseUrl、webUrl 各一） |
+| 库 | `account` 1 行（有密保问题），`account_session` 3 条有效（最晚 2027-01-06），**`account_device` 0 行**，两台 `device.bound_at` 都是 `NULL` |
+
+由此得出三条，以后看同样的现象先对一遍：
+
+1. **「打开不用登录」= 已经登录了。** 会话 30 天、每次用顺延（最长 90 天），浏览器里有 cookie 就直接进；
+   有会话但一台设备都没绑，`enter()` 走的是 `showPair()`，于是看到的是**输六位码页**。要复核登录页，
+   用无痕窗口打开域名。
+2. **「电视上还是 IP」= 那台电视是 1.77 或更早。** 设备表里 `app_version` 直接能看出来（1.72-guard 就是旧的）。
+   升级到 1.78+ 后同一个位置显示域名，不需要改任何配置。
+3. **「都显示未连接」= `account_device` 是空的。** `bound_at` 是派生值：最后一个账号解绑就清零。
+   电视不会因为升级而掉绑定，但**重装 APK 会换 device_id**（新装一台等于新设备），旧的那行留着、
+   新的那行还没人绑。
+
+最新形态（也是验收口径，§9 的 1、2、3 三条）：
+
+1. 电视（1.78+）家长设置 → 手机配对 → 显示**域名 + 六位码**，码 10 分钟有效，可以「换一个新码」而 device_id 不变。
+2. 手机打开域名：无会话 → 登录/注册；有会话但没设备 → 直接是输码页；有会话且有设备 → 主界面。
+3. 输码 → `POST /v1/h5/pair` → `account_device` 一行、`device.bound_at` 置位 → 电视 3 秒内变「已连接」。
+4. 第二个家长走 1→3 再来一遍即可，一台电视多账号、多台电视一个账号都支持。
+
