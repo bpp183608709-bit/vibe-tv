@@ -398,6 +398,14 @@ await type('#auth-question-input', '第一只狗叫什么');
 await type('#auth-answer', '小');
 await click('#auth-submit');
 await shot('07c-question-too-short');
+// 修改密码：同一张表单的另一种模式，回头路与换密保是同一条（#auth-back 按 data-modes 显示）。
+await click('#auth-back');
+await sleepMs(600);
+await click('#change');
+await sleepMs(600);
+await shot('07d-change-password');
+await click('#auth-back');
+await sleepMs(600);
 // 这一屏没有「取消」，只能靠浏览器的返回离开；脚本里直接回到主屏，否则下面两张会拍到同一张表单。
 await evaluate('showMain(); "ok"');
 await sleepMs(300);
