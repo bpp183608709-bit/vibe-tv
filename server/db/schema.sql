@@ -370,7 +370,7 @@ CREATE TABLE topic_signal (
 CREATE TABLE config_audit (
   id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   device_id  CHAR(26)     NOT NULL,
-  source     ENUM('h5','tv') NOT NULL,
+  source     ENUM('h5','tv','migrate') NOT NULL,   -- 'migrate' = a one-off script, never a parent
   account_id CHAR(26)     NULL,           -- who did it; NULL for the TV's own pushes and old rows
   fields     JSON         NOT NULL,
   old_json   JSON         NULL,

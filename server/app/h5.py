@@ -78,11 +78,16 @@ CONFIG_KEYS = (
 #: Seven whole days of it.
 WEEK_DAYS = 7
 
+#: The largest daily budget the settings offer, and what "不限" means since 2026-12-08: twelve hours
+#: is longer than a school night has in it, and keeping it a real number means the rest of the code
+#: never has to special-case a sentinel. 0 is now the opposite end — 不可看 — see CONFIG_RANGE.
+NO_LIMIT_MINUTES = 12 * 60
+
 #: Ranges copied from `ParentalStore.Limits.clamped()`. If they ever change there, change them here:
 #: the phone accepts what the TV accepts, or the parent sets a value the TV silently clamps away.
 CONFIG_RANGE = {
-    "daily_minutes": (0, 12 * 60),      # 0 = no limit
-    "session_minutes": (0, 60),         # 0 = no limit
+    "daily_minutes": (0, NO_LIMIT_MINUTES),   # 0 = 不可看; NO_LIMIT_MINUTES = 不限
+    "session_minutes": (0, 60),               # 0 = no limit (unchanged: only the day was flipped)
     "interval_minutes": (10, 60),       # never 0: with no session limit nothing could follow it
     "quiz_award_minutes": (0, 60),      # per passed group; 0 = answering questions earns nothing
     "quiz_award_daily_minutes": (0, 180),  # the day's ceiling; 0 = off
@@ -91,7 +96,11 @@ CONFIG_RANGE = {
 #: The seven daily budgets a device starts from: Monday to Thursday unlimited, Friday to Sunday an
 #: hour (the owner's week, 2026-12-06). A device that had a single daily value from before keeps it
 #: on every day instead — see `config_of`.
-DEFAULT_DAILY_BY_WEEKDAY = (0, 0, 0, 0, 60, 60, 60)
+#:
+#: 2026-12-08: the four unlimited days used to be written as 0, which now means 不可看. The meaning
+#: of the stored numbers moved, so `server/tools/migrate_daily_zero.py` rewrites the old ones; this
+#: default is what a device configured from now on starts at.
+DEFAULT_DAILY_BY_WEEKDAY = (NO_LIMIT_MINUTES, NO_LIMIT_MINUTES, NO_LIMIT_MINUTES, NO_LIMIT_MINUTES, 60, 60, 60)
 
 #: What a device that has never been configured looks like. The single daily value is Monday's.
 DEFAULT_CONFIG = {
@@ -170,7 +179,7 @@ def _week(value) -> list[int] | None:
     return out
 
 
-def _budget_minutes(day_key: str, config: dict) -> int:
+def budget_minutes(day_key: str, config: dict) -> int:
     """The daily budget a `day_key` is measured against: its weekday's entry, Monday first.
 
     An unreadable key or a config from before the week was separate falls back to the single value,
@@ -184,6 +193,10 @@ def _budget_minutes(day_key: str, config: dict) -> int:
     except (TypeError, ValueError):
         return int(config.get("daily_minutes") or 0)
     return week[weekday]
+
+
+#: The name this had before the 2026-12-08 change, for callers outside this module.
+_budget_minutes = budget_minutes
 
 
 def _recent_days(day_key: str, count: int) -> list[str]:
@@ -419,8 +432,14 @@ class H5:
         week = _week(known.get("daily_by_weekday"))
         if week is None:
             legacy = known.get("daily_minutes")
-            week = [legacy] * WEEK_DAYS if isinstance(legacy, int) and legacy > 0 and not isinstance(legacy, bool) \
-                else list(DEFAULT_DAILY_BY_WEEKDAY)
+            # A single value from before the week was separate: 0 there meant 不限, which is now
+            # written as NO_LIMIT_MINUTES. Reading it as 不可看 would lock a television that the
+            # update has not migrated yet, so the old meaning wins in this one branch.
+            if isinstance(legacy, int) and not isinstance(legacy, bool) and "daily_minutes" in known:
+                legacy = legacy if legacy > 0 else NO_LIMIT_MINUTES
+                week = [legacy] * WEEK_DAYS
+            else:
+                week = list(DEFAULT_DAILY_BY_WEEKDAY)
         merged["daily_by_weekday"] = week
         # Monday's value, which older clients read: one source of truth, not two.
         merged["daily_minutes"] = week[0]
@@ -519,7 +538,7 @@ class H5:
         row = self.db.query_one(
             "SELECT * FROM daily_state WHERE device_id = ? AND day_key = ?", (device_id, day_key)
         )
-        budget_ms = _budget_minutes(day_key, config) * 60_000
+        budget_ms = budget_minutes(day_key, config) * 60_000
         # The TV's own counters are what the parent sees; the server's are what stop a fourth group.
         # Both are reported, separately, so a small disagreement is visible rather than mysterious.
         used_ms = None
@@ -528,7 +547,10 @@ class H5:
         return {
             "day_key": day_key,
             "budget_ms": budget_ms,
-            "unlimited": budget_ms == 0,
+            # 2026-12-08: 0 is 不可看 and NO_LIMIT_MINUTES is 不限. `unlimited` stays for the page's
+            # existing reader; `nowatchable` is the other end, and the two are never both true.
+            "unlimited": budget_ms >= NO_LIMIT_MINUTES * 60_000,
+            "nowatchable": budget_ms == 0,
             "used_ms": used_ms,
             "used_at": row.get("used_at") if row else None,
             "passed": int(row["success_count"] or 0) if row else 0,

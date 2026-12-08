@@ -32,6 +32,7 @@ const TEXTS = {
       case: '六位码区分大小写，照抄电视上的样子。',
       submit: '连接',
       ttl: '码十分钟内有效；过期就在电视上重新生成一次。',
+      back: '返回',
       wrong: '码不对。对着电视再看一遍——大小写也要一样。',
       expired: '码已经过期了，在电视上重新生成一次。',
       rate: '试得太频繁了，过几分钟再试。',
@@ -78,12 +79,15 @@ const TEXTS = {
       setQuestionTitle: '找回问题', hintSetQuestion: '忘记密码时靠它回来。改掉之后，旧的答案就作废了。',
       hintSetQuestionFirst: '换问题前要先答对现在的问题——这是唯一能把账号找回来的凭据。',
       saveQuestion: '保存', questionSaved: '已保存。',
+      backSettings: '返回设置',
       signOut: '退出登录', switch: '切换电视', addTv: '连接另一台电视',
       devices: '这个账号的电视', current: '正在看的',
     },
     today: {
       left: '今天还剩',
       unlimited: '今日不限时长',
+      noWatch: '今天不可看',
+      noWatchHint: '家长把今天设成了不可看，做题也换不到时间。',
       used: '今天已看', limit: '每日上限', earned: '做题换到',
       passed: '已通过', attempts: '今天做过', times: '{n} 次', canDo: '还能做',
       cooldown: '休息中', cooldownNote: '再等一会儿才能做下一组',
@@ -96,7 +100,9 @@ const TEXTS = {
       daily: '每日观看时长', session: '单次观看时长', interval: '间隔',
       unlimited: '不限', minutes: '{n} 分钟', hours: '{h} 小时', hoursMinutes: '{h} 小时 {m} 分钟',
       saved: '已保存', delay: '电视开着的话，五分钟内会应用。',
-      noteDaily: '设成「不限」就是这一天不封顶。',
+      noWatch: '不可看',
+      off: '关闭',
+      noteDaily: '设成「不可看」这一天完全不给看；设成「不限」是不封顶。每档 30 分钟。',
       award: '答题加时',
       awardEach: '每次奖励',
       awardDay: '每天最多',
@@ -105,6 +111,7 @@ const TEXTS = {
       days: ['周一', '周二', '周三', '周四', '周五', '周六', '周日'],
       noteSession: '单次时长设成「不限」时，间隔不会触发。',
       noteInterval: '看满单次时长后要休息多久。',
+      account: '当前账号',
       unpair: '解绑这台手机',
       unpairConfirm: '解绑后要重新在电视上取码。确定？',
       change: '修改密码', setQuestion: '找回问题',
@@ -185,6 +192,7 @@ const TEXTS = {
       case: 'The code is case-sensitive — copy it exactly as it looks.',
       submit: 'Connect',
       ttl: 'Valid for ten minutes. If it expires, ask the TV for a new one.',
+      back: 'Back',
       wrong: 'That code is not right. Check the TV again — capitals matter.',
       expired: 'The code has expired. Generate a new one on the TV.',
       rate: 'Too many tries. Wait a few minutes.',
@@ -233,12 +241,15 @@ const TEXTS = {
       setQuestionTitle: 'Recovery question', hintSetQuestion: 'This is how you get back in. Replacing it retires the old answer.',
       hintSetQuestionFirst: 'Answer the current question first — it is the only way back into this account.',
       saveQuestion: 'Save', questionSaved: 'Saved.',
+      backSettings: 'Back to settings',
       signOut: 'Sign out', switch: 'Switch TV', addTv: 'Connect another TV',
       devices: 'Televisions on this account', current: 'Watching',
     },
     today: {
       left: 'Left today',
       unlimited: 'No limit today',
+      noWatch: 'No watching today',
+      noWatchHint: 'A parent set today to no watching; answering questions cannot earn time either.',
       used: 'Watched today', limit: 'Daily limit', earned: 'Earned by quizzes',
       passed: 'Passed', attempts: 'Tried today', times: '{n}×', canDo: 'Can still try',
       cooldown: 'Resting', cooldownNote: 'A little longer before the next group',
@@ -251,7 +262,9 @@ const TEXTS = {
       daily: 'Daily watching time', session: 'One session', interval: 'Break',
       unlimited: 'No limit', minutes: '{n} min', hours: '{h} h', hoursMinutes: '{h} h {m} min',
       saved: 'Saved', delay: 'Applies within five minutes while the TV is on.',
-      noteDaily: 'No limit means the day is not capped.',
+      noWatch: 'No watching',
+      off: 'Off',
+      noteDaily: 'No watching means none at all today; No limit means no ceiling. Steps of 30 minutes.',
       award: 'Quiz time',
       awardEach: 'Each group',
       awardDay: 'Most a day',
@@ -260,6 +273,7 @@ const TEXTS = {
       days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
       noteSession: 'With no session limit the break never triggers.',
       noteInterval: 'How long the break lasts after a session.',
+      account: 'Signed in as',
       unpair: 'Unpair this phone',
       unpairConfirm: 'You will need a new code on the TV. Continue?',
       change: 'Change password', setQuestion: 'Recovery question',
@@ -341,6 +355,7 @@ const TEXTS = {
       case: 'Код чувствителен к регистру — введите его точно так, как на экране.',
       submit: 'Подключить',
       ttl: 'Код действует десять минут. Если истёк — создайте новый на телевизоре.',
+      back: 'Назад',
       wrong: 'Код неверный. Посмотрите на телевизор ещё раз — регистр важен.',
       expired: 'Срок кода истёк. Создайте новый на телевизоре.',
       rate: 'Слишком много попыток. Подождите несколько минут.',
@@ -389,12 +404,15 @@ const TEXTS = {
       setQuestionTitle: 'Вопрос для восстановления', hintSetQuestion: 'По нему вы вернётесь в аккаунт. Замените — старый ответ перестанет работать.',
       hintSetQuestionFirst: 'Сначала ответьте на текущий вопрос — это единственный путь назад в аккаунт.',
       saveQuestion: 'Сохранить', questionSaved: 'Сохранено.',
+      backSettings: 'Назад к настройкам',
       signOut: 'Выйти', switch: 'Сменить телевизор', addTv: 'Подключить другой телевизор',
       devices: 'Телевизоры аккаунта', current: 'Сейчас',
     },
     today: {
       left: 'Осталось сегодня',
       unlimited: 'Сегодня без ограничений',
+      noWatch: 'Сегодня без просмотра',
+      noWatchHint: 'Родитель запретил просмотр на сегодня; вопросами время тоже не заработать.',
       used: 'Просмотрено сегодня', limit: 'Дневной лимит', earned: 'Заработано заданиями',
       passed: 'Сдано', attempts: 'Попыток сегодня', times: '{n} раз', canDo: 'Можно ещё',
       cooldown: 'Перерыв', cooldownNote: 'Подождите немного до следующего набора',
@@ -407,7 +425,9 @@ const TEXTS = {
       daily: 'Время просмотра в день', session: 'Один сеанс', interval: 'Перерыв',
       unlimited: 'Без ограничений', minutes: '{n} мин', hours: '{h} ч', hoursMinutes: '{h} ч {m} мин',
       saved: 'Сохранено', delay: 'Применится в течение пяти минут, если телевизор включён.',
-      noteDaily: '«Без ограничений» — день не ограничен.',
+      noWatch: 'Не смотреть',
+      off: 'Выкл.',
+      noteDaily: '«Не смотреть» — сегодня совсем нельзя; «Без ограничений» — без потолка. Шаг 30 минут.',
       award: 'Время за тест',
       awardEach: 'За группу',
       awardDay: 'В день не более',
@@ -416,6 +436,7 @@ const TEXTS = {
       days: ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'],
       noteSession: 'Если сеанс без ограничения, перерыв не наступит.',
       noteInterval: 'Сколько длится перерыв после сеанса.',
+      account: 'Аккаунт',
       unpair: 'Отвязать этот телефон',
       unpairConfirm: 'Понадобится новый код на телевизоре. Продолжить?',
       change: 'Сменить пароль', setQuestion: 'Вопрос для восстановления',
@@ -449,6 +470,7 @@ const TEXTS = {
       case: 'Код чутливий до регістру — введіть його точно як на екрані.',
       submit: 'Підключити',
       ttl: 'Код діє десять хвилин. Якщо минув — створіть новий на телевізорі.',
+      back: 'Назад',
       wrong: 'Код неправильний. Подивіться на телевізор ще раз — регістр важливий.',
       expired: 'Термін коду минув. Створіть новий на телевізорі.',
       rate: 'Забагато спроб. Зачекайте кілька хвилин.',
@@ -497,12 +519,15 @@ const TEXTS = {
       setQuestionTitle: 'Питання для відновлення', hintSetQuestion: 'За ним ви повернетеся до запису. Заміните — стара відповідь перестане діяти.',
       hintSetQuestionFirst: 'Спершу дайте відповідь на поточне питання — це єдиний шлях назад до запису.',
       saveQuestion: 'Зберегти', questionSaved: 'Збережено.',
+      backSettings: 'Назад до налаштувань',
       signOut: 'Вийти', switch: 'Змінити телевізор', addTv: 'Підключити інший телевізор',
       devices: 'Телевізори запису', current: 'Зараз',
     },
     today: {
       left: 'Залишилось сьогодні',
       unlimited: 'Сьогодні без обмежень',
+      noWatch: 'Сьогодні без перегляду',
+      noWatchHint: 'Батьки заборонили перегляд на сьогодні; запитаннями час теж не заробити.',
       used: 'Переглянуто сьогодні', limit: 'Денний ліміт', earned: 'Зароблено завданнями',
       passed: 'Складено', attempts: 'Спроб сьогодні', times: '{n} разів', canDo: 'Можна ще',
       cooldown: 'Перерва', cooldownNote: 'Зачекайте трохи до наступного набору',
@@ -515,7 +540,9 @@ const TEXTS = {
       daily: 'Час перегляду на день', session: 'Один сеанс', interval: 'Перерва',
       unlimited: 'Без обмежень', minutes: '{n} хв', hours: '{h} год', hoursMinutes: '{h} год {m} хв',
       saved: 'Збережено', delay: 'Застосується протягом п’яти хвилин, якщо телевізор увімкнений.',
-      noteDaily: '«Без обмежень» — день не обмежений.',
+      noWatch: 'Не дивитися',
+      off: 'Вимк.',
+      noteDaily: '«Не дивитися» — сьогодні зовсім не можна; «Без обмежень» — без межі. Крок 30 хвилин.',
       award: 'Час за тест',
       awardEach: 'За групу',
       awardDay: 'На день не більше',
@@ -524,6 +551,7 @@ const TEXTS = {
       days: ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'],
       noteSession: 'Якщо сеанс без обмеження, перерва не настане.',
       noteInterval: 'Скільки триває перерва після сеансу.',
+      account: 'Обліковий запис',
       unpair: 'Від’єднати цей телефон',
       unpairConfirm: 'Знадобиться новий код на телевізорі. Продовжити?',
       change: 'Змінити пароль', setQuestion: 'Питання для відновлення',
@@ -557,6 +585,7 @@ const TEXTS = {
       case: 'Код регистрге сезімтал — экрандағыдай дәл енгізіңіз.',
       submit: 'Қосу',
       ttl: 'Код он минут жарамды. Мерзімі бітсе — теледидарда жаңасын жасаңыз.',
+      back: 'Артқа',
       wrong: 'Код дұрыс емес. Теледидарға тағы қараңыз — регистр маңызды.',
       expired: 'Кодтың мерзімі бітті. Теледидарда жаңасын жасаңыз.',
       rate: 'Тым көп әрекет. Бірнеше минут күтіңіз.',
@@ -605,12 +634,15 @@ const TEXTS = {
       setQuestionTitle: 'Қалпына келтіру сұрағы', hintSetQuestion: 'Осы арқылы қайтасыз. Ауыстырсаңыз, ескі жауап күшін жояды.',
       hintSetQuestionFirst: 'Алдымен қазіргі сұраққа жауап беріңіз — бұл аккаунтқа қайтудың жалғыз жолы.',
       saveQuestion: 'Сақтау', questionSaved: 'Сақталды.',
+      backSettings: 'Параметрлерге оралу',
       signOut: 'Шығу', switch: 'Теледидар ауыстыру', addTv: 'Басқа теледидар қосу',
       devices: 'Аккаунттағы теледидарлар', current: 'Қазір',
     },
     today: {
       left: 'Бүгін қалды',
       unlimited: 'Бүгін шектеусіз',
+      noWatch: 'Бүгін көру жоқ',
+      noWatchHint: 'Ата-ана бүгін көруге тыйым салды; сұрақтармен де уақыт қосуға болмайды.',
       used: 'Бүгін көрілді', limit: 'Күндік шек', earned: 'Тапсырмадан жиналды',
       passed: 'Тапсырылды', attempts: 'Бүгінгі әрекет', times: '{n} рет', canDo: 'Тағы болады',
       cooldown: 'Демалыс', cooldownNote: 'Келесі топқа дейін сәл күтіңіз',
@@ -623,7 +655,9 @@ const TEXTS = {
       daily: 'Күндік көру уақыты', session: 'Бір сеанс', interval: 'Үзіліс',
       unlimited: 'Шектеусіз', minutes: '{n} мин', hours: '{h} сағ', hoursMinutes: '{h} сағ {m} мин',
       saved: 'Сақталды', delay: 'Теледидар қосулы болса, бес минут ішінде қолданылады.',
-      noteDaily: '«Шектеусіз» — күн шектелмейді.',
+      noWatch: 'Көрмейміз',
+      off: 'Өшірулі',
+      noteDaily: '«Көрмейміз» — бүгін мүлдем болмайды; «Шектеусіз» — шек жоқ. Қадам 30 минут.',
       award: 'Тест уақыты',
       awardEach: 'Бір топ үшін',
       awardDay: 'Күніне ең көбі',
@@ -632,6 +666,7 @@ const TEXTS = {
       days: ['Дс', 'Сс', 'Ср', 'Бс', 'Жм', 'Сн', 'Жс'],
       noteSession: 'Сеанс шектеусіз болса, үзіліс басталмайды.',
       noteInterval: 'Сеанстан кейінгі үзіліс қаншаға созылады.',
+      account: 'Аккаунт',
       unpair: 'Бұл телефонды ажырату',
       unpairConfirm: 'Теледидарда жаңа код қажет болады. Жалғастыру керек пе?',
       change: 'Құпиясөзді ауыстыру', setQuestion: 'Қалпына келтіру сұрағы',
@@ -741,6 +776,26 @@ function fmtDuration(ms) {
   return `${m}${unit.sep}${unit.m}`;
 }
 
+/**
+ * A settings value read the way its own row means it.
+ *
+ * The day's rows have two named ends since 2026-12-08 — 0 is 不可看 and 720 is 不限 — while the
+ * session and interval rows keep the old meaning of 0 (no ceiling, no break) because only the day
+ * was redefined. The award rows have an off switch rather than a limit.
+ */
+function fmtLimit(key, minutes) {
+  const s = T().settings;
+  if (isDailyKey(key)) {
+    if (minutes === NO_WATCH) return s.noWatch;
+    if (minutes >= NO_LIMIT) return s.unlimited;
+    return fmtMinutes(minutes);
+  }
+  if (key === 'quiz_award_minutes' || key === 'quiz_award_daily_minutes') {
+    return minutes === 0 ? s.off : fmtMinutes(minutes);
+  }
+  return fmtMinutes(minutes);
+}
+
 function fmtMinutes(minutes) {
   const s = T().settings;
   if (minutes === 0) return s.unlimited;
@@ -814,6 +869,9 @@ function showPair() {
   $('#screen-auth').hidden = true;
   $('#screen-main').hidden = true;
   $('#screen-pair').hidden = false;
+  // A phone that already holds televisions reached this from "connect another one", so it has
+  // somewhere to go back to; a phone with none does not (2026-12-08).
+  $('#pair-back').hidden = !(me && me.devices.length);
   $('#pair-code').focus({ preventScroll: true });
 }
 
@@ -1285,6 +1343,20 @@ async function enter() {
   }
 }
 
+/** Out of the account, from the television sheet or from the settings card (2026-12-08).
+ *
+ * The cookie is dropped server-side and the local copy of "which television" with it; the page goes
+ * to the sign-in screen because there is nothing left to show. A failed call still signs out here:
+ * the phone is not the place to keep an argument about a cookie. */
+async function signOut() {
+  try { await api('/v1/auth/logout', { method: 'POST', body: {} }); } catch (err) { /* either way, out */ }
+  me = null;
+  deviceId = null;
+  localStorage.removeItem('aq.device');
+  Object.keys(cache).forEach(key => delete cache[key]);
+  showAuth('in');
+}
+
 // ---------------------------------------------------------------- device sheet
 
 function openSheet() {
@@ -1311,15 +1383,7 @@ function openSheet() {
     await go(view || 'today');
   }));
   $('#sheet-add').addEventListener('click', () => { closeSheet(); showPair(); });
-  $('#sheet-signout').addEventListener('click', async () => {
-    closeSheet();
-    try { await api('/v1/auth/logout', { method: 'POST', body: {} }); } catch (err) { /* either way, out */ }
-    me = null;
-    deviceId = null;
-    localStorage.removeItem('aq.device');
-    Object.keys(cache).forEach(key => delete cache[key]);
-    showAuth('in');
-  });
+  $('#sheet-signout').addEventListener('click', () => { closeSheet(); signOut(); });
 }
 
 function closeSheet() {
@@ -1352,7 +1416,12 @@ function renderToday(data) {
   const left = cap == null ? null : Math.max(0, cap - (used || 0));
 
   let head;
-  if (today.unlimited) {
+  if (today.nowatchable) {
+    // The day the parent took away (2026-12-08). "0 minutes left" would read like a budget that ran
+    // out by itself, so the page says what was decided instead.
+    head = `<div class="headline"><span class="big small">${esc(t.noWatch)}</span></div>
+      <p class="sub">${esc(t.noWatchHint)}</p>`;
+  } else if (today.unlimited) {
     head = `<div class="headline"><span class="big small">${esc(t.unlimited)}</span></div>`;
   } else if (used == null) {
     // A 44px em dash reads as a black bar, not as "no number yet". Say it in words instead.
@@ -1364,10 +1433,10 @@ function renderToday(data) {
   }
 
   const pct = cap && used != null ? Math.min(100, Math.round((used / cap) * 100)) : 0;
-  const bar = today.unlimited ? '' : `<div class="bar"><i style="width:${pct}%"></i></div>`;
+  const bar = today.unlimited || today.nowatchable ? '' : `<div class="bar"><i style="width:${pct}%"></i></div>`;
 
   const rows = [];
-  if (!today.unlimited) {
+  if (!today.unlimited && !today.nowatchable) {
     rows.push([t.used, used == null ? '—' : fmtDuration(used)]);
     rows.push([t.limit, fmtDuration(today.budget_ms)]);
   }
@@ -1387,27 +1456,38 @@ function renderToday(data) {
     </div></div>`;
 }
 
-// The three rows step in the same units the TV's settings page does (15 / 15 / 10), so a parent who
-// sets 45 minutes here and then walks to the TV sees a number that is one of its stops.
-const STEP = { daily_minutes: 15, session_minutes: 15, interval_minutes: 10 };
+// The rows step in the same units the TV's settings page does (30 / 15 / 10), so a parent who sets
+// 90 minutes here and then walks to the TV sees a number that is one of its stops.
+const STEP = { daily_minutes: 30, session_minutes: 15, interval_minutes: 10 };
 const MIN = { daily_minutes: 0, session_minutes: 0, interval_minutes: 10 };
 const MAX = { daily_minutes: 720, session_minutes: 60, interval_minutes: 60 };
+
+// 2026-12-08: the two ends of the day's stepper. 0 is 不可看 — no time today, and no quiz to earn
+// any — and 720 is 不限. Twelve hours is longer than a school night; being a real number means the
+// rest of the code never has to special-case "unlimited". The stepper wraps between the two, so a
+// parent who lands on 不可看 by accident steps left and is back at 不限.
+const NO_WATCH = 0;
+const NO_LIMIT = 720;
 
 // The seven daily budgets are edited one row per day (docs/PARENTAL.md, 按周设置). They are kept in
 // the draft as `day0`..`day6` — Monday first, the order the server stores them — and put back
 // together as one array when the draft is sent, so the shared stepper code below needs no special
 // case beyond the key names.
 const DAY_KEYS = ['day0', 'day1', 'day2', 'day3', 'day4', 'day5', 'day6'];
-DAY_KEYS.forEach(key => { STEP[key] = 15; MIN[key] = 0; MAX[key] = 720; });
-// 答题加时: 15-minute stops, 0 = off. An hour a group and three hours a day are the ceilings.
-STEP.quiz_award_minutes = 15; MIN.quiz_award_minutes = 0; MAX.quiz_award_minutes = 60;
-STEP.quiz_award_daily_minutes = 15; MIN.quiz_award_daily_minutes = 0; MAX.quiz_award_daily_minutes = 180;
+DAY_KEYS.forEach(key => { STEP[key] = 30; MIN[key] = 0; MAX[key] = 720; });
+const isDailyKey = key => key === 'daily_minutes' || DAY_KEYS.includes(key);
+// 答题加时: 30-minute stops since 2026-12-08, 0 = off. An hour a group and three hours a day are the
+// ceilings; both are multiples of the stop, so every offered value is reachable.
+STEP.quiz_award_minutes = 30; MIN.quiz_award_minutes = 0; MAX.quiz_award_minutes = 60;
+STEP.quiz_award_daily_minutes = 30; MIN.quiz_award_daily_minutes = 0; MAX.quiz_award_daily_minutes = 180;
 
 /** The server's seven values, with an older config's single daily value spread over them. */
 function weekOf(config) {
   const week = Array.isArray(config.daily_by_weekday) ? config.daily_by_weekday : null;
   if (week && week.length === 7) return week.slice();
-  const single = Number(config.daily_minutes ?? 0);
+  // A config from before the week was separate: 0 there meant 不限, which is NO_LIMIT now.
+  const raw = Number(config.daily_minutes ?? NO_LIMIT);
+  const single = raw > 0 ? raw : NO_LIMIT;
   return Array(7).fill(single);
 }
 
@@ -1438,14 +1518,15 @@ function configOf(draft) {
   };
 }
 
-// The TV's daily row keeps one stop below the quarter-hours: 1 minute, for reaching the lock screen
-// in a minute (docs/PARENTAL.md, 设置项). Step onto the same numbers, so 1 ∓ 15 is never 16 and
-// never below zero — and the buttons offer 1 → 0 rather than greying "−" out at 1.
+// The day's row wraps: 0 (不可看) steps left onto 720 (不限) and 720 steps right back onto 0, so the
+// two ends are always one press away from each other. The one-minute stop the TV used to keep for
+// reaching a lock screen quickly is gone — 0 is now the end that means "no watching at all", and a
+// minute of it would say the opposite.
 function nextSetting(key, value, delta) {
-  if (key === 'daily_minutes' || DAY_KEYS.includes(key)) {
-    if (delta > 0 && value === 1) return 15;
-    if (delta < 0 && value === 15) return 1;
-    if (delta < 0 && value === 1) return 0;
+  if (isDailyKey(key)) {
+    if (delta > 0 && value >= NO_LIMIT) return NO_WATCH;
+    if (delta < 0 && value <= NO_WATCH) return NO_LIMIT;
+    return Math.max(NO_WATCH, Math.min(NO_LIMIT, value + delta * STEP.daily_minutes));
   }
   return value + delta * STEP[key];
 }
@@ -1464,14 +1545,23 @@ function renderSettings(config) {
       <span class="k">${esc(label)}</span>
       <span class="stepper">
         <button type="button" data-step="${key}" data-delta="-1" ${down ? '' : 'disabled'} aria-label="-">−</button>
-        <span class="val">${esc(fmtMinutes(value))}</span>
+        <span class="val">${esc(fmtLimit(key, value))}</span>
         <button type="button" data-step="${key}" data-delta="1" ${up ? '' : 'disabled'} aria-label="+">+</button>
       </span></div>
       ${note ? `<p class="footer-note" style="margin:-4px 0 10px">${esc(note)}</p>` : ''}`;
   };
 
   const days = s.days || [];
-  return `<div class="card"><h2>${esc(s.daily)}</h2><div class="kv">
+  // Which account this page is acting as. It used to be answerable only by opening the television
+  // sheet, and "signed in as whom" is the first thing a parent needs before changing a limit.
+  const email = (me && me.account && me.account.email) || '';
+  const account = `<div class="card"><div class="kv">
+      <div class="row"><span class="k">${esc(s.account)}</span>
+        <span class="v dim">${esc(email)}</span></div>
+      <div class="row tap" id="signout"><span class="k" style="color:var(--bad)">${esc(T().auth.signOut)}</span>
+        <span class="v dim">›</span></div>
+    </div></div>`;
+  return account + `<div class="card"><h2>${esc(s.daily)}</h2><div class="kv">
       ${DAY_KEYS.map((key, i) => row(key, days[i] || '', i === 0 ? s.noteDaily : '')).join('')}
     </div></div>
     <div class="card"><div class="kv">
@@ -2170,13 +2260,14 @@ function bindSettings(data) {
       draft[key] = next;
       // Redraw just this row's value and the disabled state of its two buttons.
       const stepper = button.parentElement;
-      stepper.querySelector('.val').textContent = fmtMinutes(next);
+      stepper.querySelector('.val').textContent = fmtLimit(key, next);
       stepper.querySelector('[data-delta="-1"]').disabled = nextSetting(key, next, -1) < MIN[key];
       stepper.querySelector('[data-delta="1"]').disabled = nextSetting(key, next, 1) > MAX[key];
       queueSave();
     });
   });
 
+  $('#signout')?.addEventListener('click', () => signOut());
   $('#progress')?.addEventListener('click', () => nav('progress'));
   $('#setq')?.addEventListener('click', () => showAuth('question'));
   $('#change')?.addEventListener('click', () => showAuth('change'));
@@ -2253,7 +2344,14 @@ async function boot() {
     go(tab.dataset.tab);
   }));
 
+  $('#pair-back').addEventListener('click', () => { showMain(); go('today'); });
   $('#auth-form').addEventListener('submit', submitAuth);
+  // 密保问题 and 修改密码 are opened from the settings tab and are the only two screens here that are
+  // not a front door; this is the way back to the page they came from (2026-12-08).
+  $('#auth-back').addEventListener('click', () => {
+    showMain();
+    go('settings');
+  });
   $('#auth-switch').addEventListener('click', event => {
     event.preventDefault();
     showAuth(authMode === 'up' ? 'in' : 'up');

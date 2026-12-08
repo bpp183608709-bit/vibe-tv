@@ -22,6 +22,11 @@
        app.js): sign in, sign up, upgrading an old phone, asking the question, answering it, and
        changing the password while signed in. -->
   <form id="auth-form" class="pair-card" autocomplete="on" novalidate>
+    <!-- 密保问题 and 修改密码 open in this same form, but they are pages a parent reached from the
+         settings tab, not the front door: without this they were the only screens in the product a
+         back gesture could not leave (2026-12-08). Hidden in the modes that are the front door. -->
+    <button id="auth-back" class="auth-back" type="button" data-modes="question change"
+            data-i18n="auth.backSettings"></button>
     <div class="pair-brand">
       <img src="icon.svg" alt="" width="52" height="52">
     </div>
@@ -135,6 +140,9 @@
 <!-- ------------------------------------------------------------------ pairing -->
 <section id="screen-pair" class="screen pair" hidden>
   <form id="pair-form" class="pair-card" autocomplete="off" novalidate>
+    <!-- Only when this phone already holds a television: "connect another one" opens this screen, and
+         without this the only exit was a code that had not been asked for (2026-12-08). -->
+    <button id="pair-back" class="auth-back" type="button" hidden data-i18n="pair.back"></button>
     <div class="pair-brand">
       <img src="icon.svg" alt="" width="52" height="52">
     </div>

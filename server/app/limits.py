@@ -106,8 +106,14 @@ def award_policy(config: dict | None = None) -> dict:
     }
 
 
-def quota_state(row: dict, policy: dict | None = None) -> dict:
-    """What is left today, in the shape both the API and the lock screen want."""
+def quota_state(row: dict, policy: dict | None = None, daily_ms: int | None = None) -> dict:
+    """What is left today, in the shape both the API and the lock screen want.
+
+    `daily_ms` is the day's configured budget with the award included: 0 means the parent set the
+    day to 不可看 (2026-12-08), and then no group may start — answering questions to earn time on a
+    day that is meant to have none would undo the setting. `None` keeps the old behaviour for a
+    caller that does not know the day (the grade path reads it back from the TV's own state).
+    """
     policy = policy or award_policy()
     award_ms = int(policy["award_ms"])
     max_award_ms = int(policy["max_award_ms"])
@@ -122,7 +128,8 @@ def quota_state(row: dict, policy: dict | None = None) -> dict:
         "max_award_ms": max_award_ms,
         "attempt_count": attempts,
         "max_attempts": MAX_ATTEMPTS_PER_DAY,
-        "award_available": award_ms > 0 and success < max_success and awarded + award_ms <= max_award_ms,
+        "award_available": award_ms > 0 and success < max_success and awarded + award_ms <= max_award_ms
+        and daily_ms != 0,
         "attempts_left": max(0, MAX_ATTEMPTS_PER_DAY - attempts),
     }
 
@@ -192,6 +199,10 @@ def _selfcheck() -> None:
     off = award_policy({"quiz_award_minutes": 0})
     assert off["max_success"] == 0
     assert quota_state({"success_count": 0}, off)["award_available"] is False
+    # 不可看: a day with no budget at all pays for nothing, whatever the settings say.
+    assert quota_state({"success_count": 0}, None, 0)["award_available"] is False
+    assert quota_state({"success_count": 0}, None, 60 * 60_000)["award_available"] is True
+    assert quota_state({"success_count": 0})["award_available"] is True
     assert is_cooldown_active({"cooldown_until": None}, 0) == 0
     assert target_difficulty({"fail_count": 3}) == 1
     assert target_difficulty({"fail_count": 2}) == 2

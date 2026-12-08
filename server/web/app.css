@@ -87,6 +87,24 @@ body {
   text-align: center;
 }
 
+/* The way back from a settings sub-page (密保、改密). Placed above the brand so it reads as a
+   header rather than a third button under the submit, and pulled left because the card centres
+   everything else. */
+.auth-back {
+  display: block;
+  margin: -6px 0 10px -6px;
+  padding: 6px 8px;
+  border: 0;
+  background: none;
+  color: var(--tint);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.auth-back::before { content: '‹ '; }
+.auth-back:active { opacity: .6; }
+
 .pair-brand { display: grid; place-items: center; margin-bottom: 14px; }
 .pair-brand img { border-radius: 12px; }
 

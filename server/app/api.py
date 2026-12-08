@@ -59,6 +59,7 @@ from pathlib import Path
 from urllib.parse import unquote
 
 from server.app import grade as grading
+from server.app import h5 as h5mod
 from server.app import limits, picker, ticket
 from server.app.db import Database, default_db
 from server.app.grade import GradeError
@@ -289,12 +290,16 @@ class Api:
         """What this television's household has made answering questions worth (答题加时)."""
         return limits.award_policy(self.h5.config_of(device_id)["config"])
 
+    def daily_budget_ms(self, device_id: str, day_key: str) -> int:
+        """What the seven-day setting gives this day, in milliseconds. 0 is 不可看 (2026-12-08)."""
+        return h5mod.budget_minutes(day_key, self.h5.config_of(device_id)["config"]) * 60_000
+
     def quota(self, query: dict, now_ms: int) -> dict:
         device_id = query.get("device_id") or ""
         self._device(device_id)
         day_key = limits.validate_day_key(query.get("day_key") or limits.to_iso(now_ms)[:10])
         row = limits.get_or_create_daily(self.db, device_id, day_key, now_ms)
-        state = limits.quota_state(row, self.award_policy(device_id))
+        state = limits.quota_state(row, self.award_policy(device_id), self.daily_budget_ms(device_id, day_key))
         state["cooldown_seconds"] = limits.is_cooldown_active(row, now_ms)
         state["day_key"] = day_key
         return state
@@ -344,7 +349,12 @@ class Api:
         day_key = limits.validate_day_key(body.get("day_key") or limits.to_iso(now_ms)[:10])
 
         row = limits.get_or_create_daily(self.db, device_id, day_key, now_ms)
-        state = limits.quota_state(row, self.award_policy(device_id))
+        budget_ms = self.daily_budget_ms(device_id, day_key)
+        state = limits.quota_state(row, self.award_policy(device_id), budget_ms)
+        # 不可看: the parent took the day away, so no group may start — this is what makes the lock
+        # screen's quiz door pointless on such a day, rather than merely unreachable by accident.
+        if budget_ms == 0:
+            raise grading.GradeError("no-watch-day", 403, "today is set to no watching")
 
         cooldown = limits.is_cooldown_active(row, now_ms)
         if cooldown:

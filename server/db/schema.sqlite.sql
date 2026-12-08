@@ -277,7 +277,7 @@ CREATE INDEX idx_signal_wrong ON topic_signal (device_id, wrong_count);
 CREATE TABLE config_audit (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
   device_id  TEXT    NOT NULL,
-  source     TEXT    NOT NULL CHECK (source IN ('h5','tv')),
+  source     TEXT    NOT NULL CHECK (source IN ('h5','tv','migrate')),
   -- Which account did it, once there are accounts. Null means "the TV itself" or a write from
   -- before this column existed; `source` says which side, this says who.
   account_id TEXT    NULL,
