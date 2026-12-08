@@ -443,6 +443,38 @@ adb shell am broadcast -a app.orchard.tv.CONFIG -n app.orchard.tv/.guard.ConfigR
 包：`versionCode 93 / versionName 1.74`，standard 与 guard 均出包成功；app 单测 225 passed，
 零表达 `ok (57 wire keys, 9 banned words)`。
 
+### 6.6 ✅ 已完成（2026-12-08 22:20–23:10）：0 = 不可看 / 720 = 不限（1.80 / 99）
+
+一句话：每日额度两端重定义，两端操作统一成 30 分钟一档。规格见 `docs/PARENTAL.md`「0 = 不可看」。
+
+**改了什么**
+- 电视端 `ParentalStore`：`NO_LIMIT_MINUTES = 720`、`DAILY_STEP_MINUTES = 30`，`withDailyStep` 两端相扣；
+  旧的 `withDailyHours` / `withDailyMinutes` / 1 分钟档全删。`saveLimits` 写 `daily_semantics_v2`，
+  `migratedDays` 只在升级后第一次读设置时把老 0 改成 720。
+- 电视端 `WatchTimer`：`dailyExhausted` 去掉 `dailyBaseMs > 0` 守卫（0 即已用完）；`extendDaily` /
+  `openWindow` 同理；`configure(pardonIfSpent)` **不豁免 0 的那天**（`0 >= 0` 否则每次都豁免）。
+- 电视端界面：每日那行从「时 + 分」两段改成一个步进器；锁屏按 `dailyBaseMs` 判做题入口，
+  不可看日标题「今天不能看电视」、脚注只提密码（五语）。
+- 服务端：`h5.budget_minutes` / `config_of`（0 读作 0，只有旧单值才当 720）、`_today.nowatchable`；
+  `limits.quota_state(daily_ms)` 0 不给奖；`quiz_next` 403 `no-watch-day`。
+- H5：30 分钟一档、`fmtLimit` 显示「不可看 / 不限」、今日卡不可看态；设置页账号卡 + 退出登录；
+  `#auth-back` / `#pair-back` 补回头路。
+- 一次性迁移：`server/tools/migrate_daily_zero.py`（干跑默认）、`config_audit.source` 加 `'migrate'`
+  （`server/db/migrate-2026-12-08-audit-migrate-source.sql`，生产已 ALTER）。
+
+**验收**
+- `acceptance.py` 270/270；`server/web/app.js` `node --check` 通过。
+- app 单测 253 passed（`LimitsTest` 重写为 `withDailyStep`，`WatchTimerTest` 默认日额度改 720 并补
+  「不可看当天锁屏 / 不豁免」两条）。
+- 真机（小米 MiTV-MFTP0，1.80/99）：每日子页一次 → 30 分钟（60→90「1 小时 30」）；0 ← 左 → 720；
+  720 → 右 → 0；周一设 0 后 `days[0]=0` 而当天（周二）`today=720` 仍 `Normal`；周二设 0 →
+  `dailyBase=0`、锁屏「今天不能看电视」只有「家长入口」；密码「给孩子加 30 分钟」→ `dailyExtra=1800000`
+  解除锁屏，用完 30 分钟后仍**无**做题入口，脚注只提密码。
+- 生产：`server/{app,tools,web,db}` 已同步（属主 wrongquiz:tvault），服务重启，`healthcheck.sh` 四项 ok；
+  `device_config` 里验收留下的 `[1,1,1,1,60,60,60]` 已改回 `[720,720,720,720,60,60,60]` 并写审计。
+- 回到电视：`days=[720,720,720,720,60,60,60]`、`session=60`、`interval=20`、计数清零、`Normal`；
+  心跳与生产 v32 一致。
+
 ---
 
 ## 7. 新会话必须遵守的纪律（从 `AGENTS.md` 抄来的，别重新讨价还价）
