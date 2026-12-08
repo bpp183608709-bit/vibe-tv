@@ -261,6 +261,9 @@
     <string name="parental_session">单次观看时长</string>
     <string name="parental_interval">观看间隔时长</string>
     <string name="parental_unlimited">不限</string>
+    <string name="parental_nowatch">不可看</string>
+    <string name="parental_lock_nowatch">家长把今天设成了不可看，做题也换不到时间。</string>
+    <string name="parental_lock_nowatch_title">今天不能看电视</string>
     <string name="parental_hours">%1$d 小时</string>
     <string name="parental_minutes">%1$d 分钟</string>
     <string name="parental_hours_minutes">%1$d 小时 %2$d 分钟</string>
@@ -271,7 +274,7 @@
     <string name="parental_note_daily">每天累计的观看时长，到点锁屏。0 小时 0 分钟表示不限制。左右调值，上下（或 OK）在时/分之间切换。</string>
     <string name="parental_daily_today">今天 %1$s</string>
     <string name="parental_today">今天</string>
-    <string name="parental_note_days">周一到周日可以分别设置，今天按今天那天的额度计。左右调值，上下（或 OK）在时/分之间切换。</string>
+    <string name="parental_note_days">周一到周日可以分别设置，今天按今天那天的额度计。左右每次 30 分钟；调到 0 是「不可看」，再往左是「不限」。</string>
     <string name="parental_unlimited_today">今日不限</string>
     <string name="parental_award">答题加时</string>
     <string name="parental_award_value">每次 %1$d 分钟 · 每天 %2$d 分钟</string>
@@ -279,8 +282,8 @@
     <string name="parental_award_each">每次奖励</string>
     <string name="parental_award_day">每天最多</string>
     <string name="parental_note_award">答题能换多少时长。关掉以后，锁屏只剩密码一条路。</string>
-    <string name="parental_note_award_each">通过一组加多少分钟。左右每次 15 分钟，调到 0 就是关闭。</string>
-    <string name="parental_note_award_day">一天里答题最多能加多少分钟。左右每次 15 分钟，调到 0 就是关闭。</string>
+    <string name="parental_note_award_each">通过一组加多少分钟。左右每次 30 分钟，调到 0 就是关闭。</string>
+    <string name="parental_note_award_day">一天里答题最多能加多少分钟。左右每次 30 分钟，调到 0 就是关闭。</string>
     <string name="parental_note_unlimited_today">打开：今天到 04:00 不锁屏、也不计时，单次与间隔都不跑。关掉：立刻按额度判。锁屏页的「我看 30 分钟」是同一件事的短版本。</string>
     <string name="parental_week_mon">周一</string>
     <string name="parental_week_tue">周二</string>
@@ -330,6 +333,7 @@
     <string name="parental_lock_skip">跳过这次休息</string>
     <string name="parental_lock_needs_pin">需要密码</string>
     <string name="parental_lock_foot">家长控制 · 做对题或输入密码解除这一屏</string>
+    <string name="parental_lock_foot_pin">家长控制 · 输入密码解除这一屏</string>
     <string name="parental_lock_pin_hint">输入家长密码。连错 5 次会锁 5 分钟。</string>
     <string name="parental_lock_blocked_hint">连错 5 次，请稍后再试。</string>
     <string name="parental_lock_blocked">连错 5 次，%1$s 后再试。</string>

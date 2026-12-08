@@ -262,6 +262,9 @@
     <string name="parental_session">Each Session</string>
     <string name="parental_interval">Break Between</string>
     <string name="parental_unlimited">Unlimited</string>
+    <string name="parental_nowatch">No watching</string>
+    <string name="parental_lock_nowatch">A parent set today to no watching; answering questions cannot earn any time either.</string>
+    <string name="parental_lock_nowatch_title">No watching today</string>
     <string name="parental_hours">%1$d h</string>
     <string name="parental_minutes">%1$d min</string>
     <string name="parental_hours_minutes">%1$d h %2$d min</string>
@@ -272,7 +275,7 @@
     <string name="parental_note_daily">Time played today; the screen locks when it runs out. 0 h 0 min means no limit. Left and right set the value; up and down, or OK, switch between hours and minutes.</string>
     <string name="parental_daily_today">Today %1$s</string>
     <string name="parental_today">today</string>
-    <string name="parental_note_days">Each day of the week has its own limit; today counts against today\'s. Left and right set the value; up and down, or OK, switch between hours and minutes.</string>
+    <string name="parental_note_days">Each day of the week has its own limit; today counts against today\'s. Left and right move in half hours; 0 is \'no watching\', and one more left is \'unlimited\'.</string>
     <string name="parental_unlimited_today">Unlimited today</string>
     <string name="parental_award">Quiz time</string>
     <string name="parental_award_value">%1$d each · %2$d a day</string>
@@ -280,8 +283,8 @@
     <string name="parental_award_each">Each group</string>
     <string name="parental_award_day">Most a day</string>
     <string name="parental_note_award">What answering questions is worth. Off, the lock screen offers only the password.</string>
-    <string name="parental_note_award_each">Minutes added for one passed group. Left and right step 15 minutes; 0 turns it off.</string>
-    <string name="parental_note_award_day">The most answering questions can add in one day. Left and right step 15 minutes; 0 turns it off.</string>
+    <string name="parental_note_award_each">Minutes added for one passed group. Left and right step 30 minutes; 0 turns it off.</string>
+    <string name="parental_note_award_day">The most answering questions can add in one day. Left and right step 30 minutes; 0 turns it off.</string>
     <string name="parental_note_unlimited_today">On: no lock and no counting until the day turns, and the session limit rests too. Off: the limit applies again at once. The lock screen offers the same thing in 30 minutes or an hour.</string>
     <string name="parental_week_mon">Mon</string>
     <string name="parental_week_tue">Tue</string>
@@ -331,6 +334,7 @@
     <string name="parental_lock_skip">End This Break</string>
     <string name="parental_lock_needs_pin">Password</string>
     <string name="parental_lock_foot">Parental controls · a quiz or the password lifts this screen</string>
+    <string name="parental_lock_foot_pin">Parental controls · the password lifts this screen</string>
     <string name="parental_lock_pin_hint">The parental password. Five wrong entries close the keypad for five minutes.</string>
     <string name="parental_lock_blocked_hint">The keypad is shut for a while: five wrong entries in a row.</string>
     <string name="parental_lock_blocked">Shut for %1$s after five wrong entries.</string>

@@ -81,7 +81,12 @@ class WatchTimer {
     val windowEndsAt: Long get() = if (dailyUnrestricted) windowUntilMs else 0L
 
     /** Today's budget including what the password added; 0 means no limit. */
-    val dailyBudgetMs: Long get() = if (dailyBaseMs == 0L) 0L else dailyBaseMs + dailyExtraMs
+    /**
+     * What the day is actually capped at: the setting plus whatever the password or the quiz added.
+     * 2026-12-08 dropped the `dailyBaseMs == 0 → 0` short circuit with the meaning of 0: with no base
+     * there is still the extra, and a parent who added half an hour to a 不可看 day must get it.
+     */
+    val dailyBudgetMs: Long get() = dailyBaseMs + dailyExtraMs
 
     val sessionBudgetMs: Long get() = sessionBaseMs
 
@@ -102,13 +107,18 @@ class WatchTimer {
      * pardoning the first would hand out an unlimited day to anyone who restarts the app.
      *
      * A lock that is already up stays up: that one was asked for by the previous number.
+     *
+     * **A day set to 不可看 is never pardoned** (2026-12-08). The pardon protects time watched under
+     * a *bigger* number; 0 is not a smaller number, it is the parent closing the day, and it locks
+     * whether or not the child had already watched — including on a day that has not started yet,
+     * where `0 >= 0` would otherwise pardon it every time the settings were written.
      */
     fun configure(dailyMs: Long, sessionMs: Long, interval: Long, now: Long, pardonIfSpent: Boolean = false) {
         nowMs = now
         dailyBaseMs = dailyMs.coerceAtLeast(0L)
         sessionBaseMs = sessionMs.coerceAtLeast(0L)
         intervalBaseMs = interval.coerceIn(MIN_INTERVAL_MS, MAX_INTERVAL_MS)
-        if (pardonIfSpent && state != State.DailyLimit && dailyBaseMs > 0L && !dailyPardoned &&
+        if (pardonIfSpent && dailyBaseMs > 0L && state != State.DailyLimit && !dailyPardoned &&
             !dailyUnrestricted && dailyUsedMs >= dailyBudgetMs
         ) {
             dailyPardoned = true
@@ -116,7 +126,7 @@ class WatchTimer {
         reevaluate(now)
     }
 
-    /** Today's configured budget, as the last [configure] set it; 0 = no limit. */
+    /** Today's configured budget, as the last [configure] set it; 0 = 不可看 since 2026-12-08. */
     val dailyBase: Long get() = dailyBaseMs
 
     /**
@@ -180,7 +190,8 @@ class WatchTimer {
     /** The password's 30 minutes / 1 hour / 2 hours: today only, the session limit stays. */
     fun extendDaily(extraMs: Long, now: Long) {
         nowMs = now
-        if (dailyBaseMs == 0L) return
+        // No `dailyBaseMs == 0` guard (2026-12-08): on a 不可看 day the password is exactly how a
+        // parent hands the child specific time, so the extension has to be accepted there.
         dailyExtraMs += extraMs.coerceAtLeast(0L)
         reevaluate(now)
     }
@@ -190,12 +201,12 @@ class WatchTimer {
      * counted and nothing locks; afterwards the day is judged on the numbers it had before, which
      * [Parental] persists across a restart. Later openings only ever lengthen an open window.
      *
-     * A day with neither budget has nothing to step out of, and a lock screen that does not exist;
-     * with a session budget alone the window still matters, since it rests that limit too.
+     * A window is always meaningful since 2026-12-08, because a daily budget of 0 is a lock screen
+     * rather than the absence of one: the gate that used to skip this for "neither budget" would
+     * have made 我看一会儿 do nothing on exactly the day a parent needs it.
      */
     fun openWindow(untilMs: Long, now: Long) {
         nowMs = now
-        if (dailyBaseMs <= 0L && sessionBaseMs <= 0L) return
         if (untilMs > windowUntilMs) windowUntilMs = untilMs
         reevaluate(now)
     }
@@ -322,8 +333,13 @@ class WatchTimer {
         nowMs = now
     }
 
+    /**
+     * No `dailyBaseMs > 0` guard since 2026-12-08: 0 is no longer "no limit", it is 不可看 — a day the
+     * parent took away — so a budget of zero is spent before it starts. 不限 is a real number now
+     * ([ParentalStore.Limits.NO_LIMIT_MINUTES]), which needs no special case here.
+     */
     private fun dailyExhausted(): Boolean =
-        !dailyPardoned && !dailyUnrestricted && dailyBaseMs > 0L && dailyUsedMs >= dailyBudgetMs
+        !dailyPardoned && !dailyUnrestricted && dailyUsedMs >= dailyBudgetMs
 
     private fun sessionExhausted(): Boolean =
         sessionBaseMs > 0L && sessionUsedMs >= sessionBaseMs

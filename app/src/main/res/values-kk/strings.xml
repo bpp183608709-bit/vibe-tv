@@ -254,6 +254,9 @@
     <string name="parental_session">Бір сеанс</string>
     <string name="parental_interval">Үзіліс</string>
     <string name="parental_unlimited">Шектеусіз</string>
+    <string name="parental_nowatch">Көрмейміз</string>
+    <string name="parental_lock_nowatch">Ата-ана бүгін көруге тыйым салды; сұрақтармен де уақыт қосуға болмайды.</string>
+    <string name="parental_lock_nowatch_title">Бүгін көру жоқ</string>
     <string name="parental_hours">%1$d сағ</string>
     <string name="parental_minutes">%1$d мин</string>
     <string name="parental_hours_minutes">%1$d сағ %2$d мин</string>
@@ -264,7 +267,7 @@
     <string name="parental_note_daily">Бүгінгі көру уақыты; ол біткенде экран құлыпталады. 0 сағ 0 мин — шектеусіз. Солға және оңға бағыттауыштар мәнді қояды; жоғары және төмен немесе OK сағат пен минутты ауыстырады.</string>
     <string name="parental_daily_today">Бүгін %1$s</string>
     <string name="parental_today">бүгін</string>
-    <string name="parental_note_days">Әр апта күнінің өз шегі бар; бүгін бүгінгі шек бойынша есептеледі. Солға және оңға бағыттауыштар мәнді қояды; жоғары және төмен немесе OK сағат пен минутты ауыстырады.</string>
+    <string name="parental_note_days">Әр апта күнінің өз шегі бар; бүгін бүгінгі шек бойынша есептеледі. Солға және оңға — жарты сағат; 0 — «көрмейміз», тағы солға — «шектеусіз».</string>
     <string name="parental_unlimited_today">Бүгін шектеусіз</string>
     <string name="parental_award">Тест уақыты</string>
     <string name="parental_award_value">бір рет %1$d мин · күніне %2$d мин</string>
@@ -272,8 +275,8 @@
     <string name="parental_award_each">Бір топ үшін</string>
     <string name="parental_award_day">Күніне ең көбі</string>
     <string name="parental_note_award">Есеп шығару қанша уақыт береді. Өшірсе, құлыптау экранында тек құпиясөз қалады.</string>
-    <string name="parental_note_award_each">Бір топ өткенге қосылатын минут. Бағыттауыштар — 15 минуттан; 0 өшіреді.</string>
-    <string name="parental_note_award_day">Бір күнде жауап берумен жинауға болатын минут. Бағыттауыштар — 15 минуттан; 0 өшіреді.</string>
+    <string name="parental_note_award_each">Бір топ өткенге қосылатын минут. Бағыттауыштар — 30 минуттан; 0 өшіреді.</string>
+    <string name="parental_note_award_day">Бір күнде жауап берумен жинауға болатын минут. Бағыттауыштар — 30 минуттан; 0 өшіреді.</string>
     <string name="parental_note_unlimited_today">Қосулы: күн ауысқанша құлыптау да, есептеу де жоқ, сеанс шектеуі де тоқтайды. Өшірулі: шектеу бірден қайта күшіне енеді. Құлыптау экранында сол 30 минут немесе бір сағат түрінде бар.</string>
     <string name="parental_week_mon">Дс</string>
     <string name="parental_week_tue">Сс</string>
@@ -320,6 +323,7 @@
     <string name="parental_lock_skip">Осы үзілісті аяқтау</string>
     <string name="parental_lock_needs_pin">Құпиясөз</string>
     <string name="parental_lock_foot">Ата-ана бақылауы · тест немесе құпиясөзбен ашылады</string>
+    <string name="parental_lock_foot_pin">Ата-ана бақылауы · тек құпиясөзбен ашылады</string>
     <string name="parental_lock_pin_hint">Ата-ана құпиясөзі. Қатарынан бес қате клавиатураны бес минутқа жабады.</string>
     <string name="parental_lock_blocked_hint">Клавиатура уақытша жабық: қатарынан бес қате.</string>
     <string name="parental_lock_blocked">Бес қатеден кейін %1$s жабық.</string>

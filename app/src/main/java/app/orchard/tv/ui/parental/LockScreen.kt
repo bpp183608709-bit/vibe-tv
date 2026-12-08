@@ -59,6 +59,16 @@ import app.orchard.tv.ui.theme.Type
  * The screens do not tick and do not open or close the lock: `LockActivity` owns that, so there is
  * exactly one clock over the counters (Home's) and one place that decides when the lock is over.
  */
+/**
+ * Whether 去做题 is a way past this screen at all: the day has to have been given some time to begin
+ * with, and at least one group the day would actually pay for. On a 不可看 day the answer is no, even
+ * after the password has handed out half an hour — the parent closed the day, not its budget — and the
+ * server refuses the same thing, so both ends say it rather than the screen offering a door that fails.
+ * The foot line and the doors both read this, so they cannot disagree (2026-12-08).
+ */
+private fun quizDoorOpen(ui: Parental.Ui): Boolean =
+    ui.dailyBaseMs > 0L && !ui.unrestrictedToday && ui.limits.awardGroups > 0
+
 @Composable
 fun ParentalLockScreen(ui: Parental.Ui, leftSec: Int, coolSec: Int, onQuiz: () -> Unit) {
     val breaking = ui.state == WatchTimer.State.Interval
@@ -110,11 +120,13 @@ fun ParentalLockScreen(ui: Parental.Ui, leftSec: Int, coolSec: Int, onQuiz: () -
         }
 
         // The foot line explains how to get past this screen; with the password already accepted and
-        // the actions up, it is answered, and the rows now reach down to where it sits.
+        // the actions up, it is answered, and the rows now reach down to where it sits. On a 不可看
+        // day there is no quiz to offer, so the password is named as the only way past (2026-12-08).
         if (!portal) {
+            val foot = if (quizDoorOpen(ui)) R.string.parental_lock_foot else R.string.parental_lock_foot_pin
             Reveal(5, Modifier.align(Alignment.BottomCenter).padding(bottom = 22.dp)) {
                 BasicText(
-                    stringResource(R.string.parental_lock_foot),
+                    stringResource(foot),
                     style = Type.Caption.copy(color = Palette.Label.copy(alpha = 0.30f), textAlign = TextAlign.Center),
                 )
             }
@@ -211,7 +223,7 @@ private fun BoxScope.LockBody(
                     emphasised(
                         stringResource(
                             R.string.parental_lock_break_why,
-                            durationText(ui.sessionUsedMs),
+                            elapsedText(ui.sessionUsedMs),
                             durationText(ui.intervalMs),
                         ),
                     ),
@@ -223,7 +235,11 @@ private fun BoxScope.LockBody(
             Spacer(Modifier.height(18.dp))
             Reveal(2) {
                 BasicText(
-                    stringResource(R.string.parental_lock_daily_title),
+                    // 不可看 is not "used up": the day never had any time in it (2026-12-08).
+                    stringResource(
+                        if (ui.dailyBudgetMs <= 0L) R.string.parental_lock_nowatch_title
+                        else R.string.parental_lock_daily_title,
+                    ),
                     // BasicText takes its alignment from the style, not an argument.
                     style = Type.LargeTitle.copy(fontSize = 30.sp, fontWeight = FontWeight.W600, textAlign = TextAlign.Center),
                 )
@@ -245,7 +261,7 @@ private fun BoxScope.LockBody(
                 breaking = breaking,
                 // The exchange is only offered when it can pay: a budget to add to, and at least one
                 // group the day would actually pay for (答题加时 can turn it off, or cap it).
-                quizOffered = ui.dailyBudgetMs > 0L && !ui.unrestrictedToday && ui.limits.awardGroups > 0,
+                quizOffered = quizDoorOpen(ui),
                 awardMinutes = ui.limits.quizAwardMinutes,
                 coolSec = coolSec,
                 pending = pending,
@@ -485,8 +501,18 @@ private fun clockString(context: android.content.Context, seconds: Int): String 
  * (2026-12-07).
  */
 @Composable
-private fun dailyWhy(ui: Parental.Ui): String = if (ui.dailyBudgetMs > 0L && ui.dailyUsedMs > ui.dailyBudgetMs) {
-    stringResource(R.string.parental_lock_daily_over, durationText(ui.dailyUsedMs), durationText(ui.dailyBudgetMs))
-} else {
-    stringResource(R.string.parental_lock_daily_why, durationText(ui.dailyUsedMs), durationText(ui.dailyBudgetMs))
+private fun dailyWhy(ui: Parental.Ui): String = when {
+    // 不可看 (2026-12-08): the day's budget is zero, so there is no "used / limit" line to print —
+    // it would read 0 分钟, and the screen has to say what was decided instead.
+    ui.dailyBudgetMs <= 0L -> stringResource(R.string.parental_lock_nowatch)
+    ui.dailyUsedMs > ui.dailyBudgetMs -> stringResource(
+        R.string.parental_lock_daily_over,
+        elapsedText(ui.dailyUsedMs),
+        dailyText((ui.dailyBudgetMs / 60_000L).toInt()),
+    )
+    else -> stringResource(
+        R.string.parental_lock_daily_why,
+        elapsedText(ui.dailyUsedMs),
+        dailyText((ui.dailyBudgetMs / 60_000L).toInt()),
+    )
 }

@@ -17,7 +17,16 @@ class WatchTimerTest {
     /** Minutes in, milliseconds on the timer's clock. */
     private fun mins(value: Int): Long = value * 60_000L
 
-    private fun configure(dailyMin: Int = 0, sessionMin: Int = 0, intervalMin: Int = 10) {
+    /**
+     * The daily default is 720 — 不限 — because that is what a case that does not mention the day is
+     * about; 0 is 不可看 since 2026-12-08 and locks before anything is watched, which the cases that
+     * want it ask for by name.
+     */
+    private fun configure(
+        dailyMin: Int = ParentalStore.NO_LIMIT_MINUTES,
+        sessionMin: Int = 0,
+        intervalMin: Int = 10,
+    ) {
         timer.configure(mins(dailyMin), mins(sessionMin), mins(intervalMin), now)
         // Baselines the clock, so the first play() counts from here.
         timer.tick(now, watching = false)
@@ -45,9 +54,9 @@ class WatchTimerTest {
 
     @Test
     fun aBudgetLoweredBelowWhatWasWatchedDoesNotLock() {
-        // 6 hours watched under no limit, then the parent sets an hour: the evening is not locked
+        // 6 hours watched under 不限, then the parent sets an hour: the evening is not locked
         // for time that was watched under the old number (2026-12-07).
-        configure(dailyMin = 0)
+        configure()
         play(360)
         timer.configure(mins(60), 0, mins(10), now, pardonIfSpent = true)
         assertEquals(State.Normal, timer.state)
@@ -202,9 +211,9 @@ class WatchTimerTest {
 
     @Test
     fun aWindowAlsoRestsASessionOnlyLimit() {
-        // No daily budget, 30 minutes a session: the lock screen that appears is the interval one,
+        // The day has no cap, 30 minutes a session: the lock screen that appears is the interval one,
         // and a parent window has to be able to step out of that too.
-        configure(dailyMin = 0, sessionMin = 30)
+        configure(sessionMin = 30)
         play(30)
         assertEquals(State.Interval, timer.state)
         timer.openWindow(now + mins(30), now)
@@ -356,9 +365,9 @@ class WatchTimerTest {
         configure(dailyMin = 20)
         play(20)
         assertEquals(State.DailyLimit, timer.state)
-        timer.rollOver(now, dailyMs = 0L)
+        timer.rollOver(now, dailyMs = mins(ParentalStore.NO_LIMIT_MINUTES))
         assertEquals(State.Normal, timer.state)
-        assertEquals(0L, timer.dailyBudgetMs)
+        assertEquals(mins(ParentalStore.NO_LIMIT_MINUTES), timer.dailyBudgetMs)
         play(40)
         assertEquals(State.Normal, timer.state)
     }
@@ -366,7 +375,7 @@ class WatchTimerTest {
     @Test
     fun aNewDayCanAlsoBeShorter() {
         // Monday unlimited, Tuesday half an hour: what was watched today does not follow into it.
-        configure(dailyMin = 0)
+        configure()
         play(45)
         assertEquals(State.Normal, timer.state)
         timer.rollOver(now, dailyMs = mins(30))
@@ -385,7 +394,7 @@ class WatchTimerTest {
         val deadline = timer.intervalEndsAt
 
         val revived = WatchTimer()
-        revived.configure(mins(0), mins(30), mins(30), now)
+        revived.configure(mins(ParentalStore.NO_LIMIT_MINUTES), mins(30), mins(30), now)
         revived.restore(saved, now + mins(10))
         assertEquals(State.Interval, revived.state)
         assertEquals(mins(20), deadline - (now + mins(10)))
@@ -398,7 +407,7 @@ class WatchTimerTest {
         val saved = timer.snapshot()
 
         val revived = WatchTimer()
-        revived.configure(mins(0), mins(30), mins(30), now)
+        revived.configure(mins(ParentalStore.NO_LIMIT_MINUTES), mins(30), mins(30), now)
         revived.restore(saved, now + mins(45))
         assertEquals(State.Normal, revived.state)
         assertEquals(0L, revived.sessionUsedMs)
@@ -406,10 +415,40 @@ class WatchTimerTest {
 
     @Test
     fun noLimitAnywhereNeverLocks() {
+        // 720 is 不限 now, not 0: ten hours in and the day still has room (2026-12-08).
         configure()
         play(600)
         assertEquals(State.Normal, timer.state)
-        assertTrue(timer.dailyBudgetMs == 0L && timer.sessionBudgetMs == 0L)
+        assertEquals(mins(ParentalStore.NO_LIMIT_MINUTES), timer.dailyBudgetMs)
+        assertEquals(0L, timer.sessionBudgetMs)
+    }
+
+    @Test
+    fun aDayTakenAwayIsNotPardonedTheWayALowerBudgetIs() {
+        // 改额度不追溯 pardons a day that was watched under a bigger number. 0 is not a smaller
+        // number — it is the parent closing the day — so the screen locks over today's usage.
+        configure()
+        play(30)
+        timer.configure(0L, 0L, mins(10), now, pardonIfSpent = true)
+        assertEquals(State.DailyLimit, timer.state)
+        assertTrue(!timer.dailyPardoned)
+    }
+
+    @Test
+    fun aDayTakenAwayLocksBeforeAnythingIsWatched() {
+        // 不可看: the screen comes up with nothing watched, and the day's counter stays at zero —
+        // waiting behind the lock is not watching.
+        configure(dailyMin = 0)
+        assertEquals(State.DailyLimit, timer.state)
+        play(5)
+        assertEquals(0L, timer.dailyUsedMs)
+        assertEquals(State.DailyLimit, timer.state)
+        // The password still hands out time on such a day: that is the only way to watch at all.
+        timer.extendDaily(mins(30), now)
+        assertEquals(State.Normal, timer.state)
+        play(30)
+        assertEquals(State.DailyLimit, timer.state)
+        assertEquals(mins(30), timer.dailyUsedMs)
     }
 
     // ---- the lock screen's clock: checkDeadline, which must move no counter ----

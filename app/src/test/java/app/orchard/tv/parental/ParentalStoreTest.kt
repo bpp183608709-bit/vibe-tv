@@ -32,10 +32,10 @@ class ParentalStoreTest {
     @Test
     fun aFreshInstallHasNoLimits() {
         // The seven days start on the owner's week (docs/PARENTAL.md, 按周设置): Monday to Thursday
-        // unlimited, Friday to Sunday an hour. `dailyMinutes` is Monday's, so it reads 0.
+        // 不限, Friday to Sunday an hour. `dailyMinutes` is Monday's, so it reads 720.
         assertEquals(
             Limits(
-                dailyMinutes = 0,
+                dailyMinutes = ParentalStore.NO_LIMIT_MINUTES,
                 sessionMinutes = 0,
                 intervalMinutes = 10,
                 dailyByWeekday = ParentalStore.DEFAULT_DAILY_BY_WEEKDAY,
@@ -57,6 +57,40 @@ class ParentalStoreTest {
     }
 
     @Test
+    fun aDaySetToNoWatchingComesBackAsNoWatching() {
+        // 0 changed meaning on 2026-12-08; saving one and reading it back must not turn it into 720
+        // through the old-meaning migration.
+        val s = store
+        s.saveLimits(s.limits().withDaily(weekday = ParentalStore.MONDAY, minutes = 0))
+        assertEquals(0, s.limits().dailyMinutesFor(ParentalStore.MONDAY))
+        assertEquals(0, s.limits().dailyMinutes)
+    }
+
+    @Test
+    fun daysWrittenUnderTheOldMeaningAreReadAsUnlimitedOnce() {
+        // A set stored before 2026-12-08: its 0s meant 不限, and reading them as 不可看 would lock
+        // the television on the first start after the update. They are rewritten once, so a 0 the
+        // parent sets afterwards keeps its new meaning.
+        val prefs = context.getSharedPreferences("parental", Context.MODE_PRIVATE)
+        prefs.edit()
+            .putInt("daily_minutes", 0)
+            .putInt("daily_minutes_1", 0).putInt("daily_minutes_2", 0)
+            .putInt("daily_minutes_3", 0).putInt("daily_minutes_4", 0)
+            .putInt("daily_minutes_5", 60).putInt("daily_minutes_6", 60)
+            .putInt("daily_minutes_7", 60)
+            .commit()
+
+        assertEquals(
+            listOf(720, 720, 720, 720, 60, 60, 60),
+            store.limits().dailyByWeekday,
+        )
+        assertTrue(prefs.getBoolean("daily_semantics_v2", false))
+        // Written back: the key now holds 720, so nothing is left to migrate.
+        assertEquals(720, prefs.getInt("daily_minutes_1", -1))
+        assertEquals(720, prefs.getInt("daily_minutes", -1))
+    }
+
+    @Test
     fun aSingleDailyValueFromBeforeIsSpreadOverTheWeek() {
         // A family that had set 45 minutes did not ask for weekdays to open up, so the old value is
         // kept on all seven; only a television that never had one gets the default week.
@@ -69,7 +103,7 @@ class ParentalStoreTest {
     fun oneDayCanBeChangedWithoutTheOthers() {
         val s = store
         val start = s.limits()
-        s.saveLimits(start.withDailyHours(1, weekday = 5))
+        s.saveLimits(start.withDailyStep(2, weekday = 5))
         val after = s.limits()
         assertEquals(start.dailyMinutesFor(5) + 60, after.dailyMinutesFor(5))
         assertEquals(start.dailyMinutesFor(1), after.dailyMinutesFor(1))

@@ -36,6 +36,9 @@ object ParentalProbe {
             // for the whole first minute of any measurement.
             .put("dailyUsed", Parental.usedNowMs())
             .put("dailyBudget", ui.dailyBudgetMs)
+            // Without what the password added: 0 here is 不可看, which the quiz door and the server
+            // both read (2026-12-08).
+            .put("dailyBase", ui.dailyBaseMs)
             // What the password added today, which is the budget minus the day's configured one.
             .put(
                 "dailyExtra",

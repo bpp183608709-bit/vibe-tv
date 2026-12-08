@@ -27,6 +27,11 @@ object Parental {
         val state: WatchTimer.State = WatchTimer.State.Normal,
         val dailyUsedMs: Long = 0L,
         val dailyBudgetMs: Long = 0L,
+        /**
+         * The day's configured budget without what the password added; 0 = 不可看 (2026-12-08).
+         * [dailyBudgetMs] cannot answer this once a parent has handed out half an hour on such a day.
+         */
+        val dailyBaseMs: Long = 0L,
         val sessionUsedMs: Long = 0L,
         val sessionBudgetMs: Long = 0L,
         val intervalMs: Long = ParentalStore.INTERVAL_MIN_MINUTES * 60_000L,
@@ -359,6 +364,7 @@ object Parental {
             state = snap.state,
             dailyUsedMs = snap.dailyUsedMs,
             dailyBudgetMs = timer.dailyBudgetMs,
+            dailyBaseMs = timer.dailyBase,
             sessionUsedMs = snap.sessionUsedMs,
             sessionBudgetMs = timer.sessionBudgetMs,
             intervalMs = timer.intervalMs,
@@ -372,6 +378,7 @@ object Parental {
             next.dailyUsedMs / MINUTE_MS != current.dailyUsedMs / MINUTE_MS ||
             next.sessionUsedMs / MINUTE_MS != current.sessionUsedMs / MINUTE_MS ||
             next.dailyBudgetMs != current.dailyBudgetMs ||
+            next.dailyBaseMs != current.dailyBaseMs ||
             next.sessionBudgetMs != current.sessionBudgetMs ||
             next.intervalEndsAt != current.intervalEndsAt ||
             next.unrestrictedToday != current.unrestrictedToday ||

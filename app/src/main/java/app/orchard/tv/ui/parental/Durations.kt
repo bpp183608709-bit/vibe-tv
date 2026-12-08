@@ -1,5 +1,6 @@
 package app.orchard.tv.ui.parental
 
+import app.orchard.tv.parental.ParentalStore
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -22,6 +23,32 @@ internal fun durationText(minutes: Int): String = when {
     minutes % 60 == 0 -> stringResource(R.string.parental_hours, minutes / 60)
     else -> stringResource(R.string.parental_hours_minutes, minutes / 60, minutes % 60)
 }
+
+/**
+ * A *budget* rather than a counter: since 2026-12-08 the day's two ends have names of their own, so
+ * the daily rows and the lock screen cannot say 不限 for a day that has no time in it at all. The
+ * session and interval budgets keep [durationText] — only the day was redefined.
+ */
+@Composable
+internal fun dailyText(minutes: Int): String = when {
+    minutes <= 0 -> stringResource(R.string.parental_nowatch)
+    minutes >= ParentalStore.NO_LIMIT_MINUTES -> stringResource(R.string.parental_unlimited)
+    else -> durationText(minutes)
+}
+
+/**
+ * A *counter*: 0 is 0 分钟. [durationText] cannot say that — a budget of 0 is 不限 — and "今天已看
+ * 不限" is what a lock screen said before the two were told apart (2026-12-08).
+ */
+@Composable
+internal fun elapsedText(minutes: Int): String = when {
+    minutes < 60 -> stringResource(R.string.parental_minutes, minutes)
+    minutes % 60 == 0 -> stringResource(R.string.parental_hours, minutes / 60)
+    else -> stringResource(R.string.parental_hours_minutes, minutes / 60, minutes % 60)
+}
+
+@Composable
+internal fun elapsedText(millis: Long): String = elapsedText((millis / 60_000L).toInt())
 
 /** The same, from a counter: whole minutes, rounded down, so a minute is not shown before it is up. */
 @Composable

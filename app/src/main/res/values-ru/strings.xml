@@ -254,6 +254,9 @@
     <string name="parental_session">Один сеанс</string>
     <string name="parental_interval">Перерыв</string>
     <string name="parental_unlimited">Без ограничений</string>
+    <string name="parental_nowatch">Не смотреть</string>
+    <string name="parental_lock_nowatch">Родитель запретил просмотр на сегодня; вопросами время тоже не заработать.</string>
+    <string name="parental_lock_nowatch_title">Сегодня без просмотра</string>
     <string name="parental_hours">%1$d ч</string>
     <string name="parental_minutes">%1$d мин</string>
     <string name="parental_hours_minutes">%1$d ч %2$d мин</string>
@@ -264,7 +267,7 @@
     <string name="parental_note_daily">Время просмотра за сегодня; когда оно кончится, экран блокируется. 0 ч 0 мин — без ограничений. Стрелки влево и вправо задают значение; вверх и вниз или OK переключают часы и минуты.</string>
     <string name="parental_daily_today">Сегодня %1$s</string>
     <string name="parental_today">сегодня</string>
-    <string name="parental_note_days">У каждого дня недели свой лимит; сегодня считается по сегодняшнему. Стрелки влево и вправо задают значение; вверх и вниз или OK переключают часы и минуты.</string>
+    <string name="parental_note_days">У каждого дня недели свой лимит; сегодня считается по сегодняшнему. Стрелки — по полчаса; 0 — «не смотреть», ещё влево — «без ограничений».</string>
     <string name="parental_unlimited_today">Без лимита сегодня</string>
     <string name="parental_award">Время за тест</string>
     <string name="parental_award_value">%1$d за раз · %2$d в день</string>
@@ -272,8 +275,8 @@
     <string name="parental_award_each">За группу</string>
     <string name="parental_award_day">В день не более</string>
     <string name="parental_note_award">Сколько даёт решение задач. Если выключено, на экране блокировки остаётся только пароль.</string>
-    <string name="parental_note_award_each">Минут за одну сданную группу. Стрелки — по 15 минут; 0 выключает.</string>
-    <string name="parental_note_award_day">Сколько минут в день можно заработать ответами. Стрелки — по 15 минут; 0 выключает.</string>
+    <string name="parental_note_award_each">Минут за одну сданную группу. Стрелки — по 30 минут; 0 выключает.</string>
+    <string name="parental_note_award_day">Сколько минут в день можно заработать ответами. Стрелки — по 30 минут; 0 выключает.</string>
     <string name="parental_note_unlimited_today">Вкл.: до конца дня нет ни блокировки, ни отсчёта, ограничение сеанса тоже не действует. Выкл.: лимит снова действует сразу. На экране блокировки то же самое на 30 минут или час.</string>
     <string name="parental_week_mon">Пн</string>
     <string name="parental_week_tue">Вт</string>
@@ -320,6 +323,7 @@
     <string name="parental_lock_skip">Прервать перерыв</string>
     <string name="parental_lock_needs_pin">Пароль</string>
     <string name="parental_lock_foot">Родительский контроль · снимается тестом или паролем</string>
+    <string name="parental_lock_foot_pin">Родительский контроль · снимается только паролем</string>
     <string name="parental_lock_pin_hint">Пароль родительского контроля. Пять ошибок подряд закрывают клавиатуру на пять минут.</string>
     <string name="parental_lock_blocked_hint">Клавиатура временно закрыта: пять ошибок подряд.</string>
     <string name="parental_lock_blocked">Закрыта на %1$s после пяти ошибок подряд.</string>

@@ -78,9 +78,9 @@ import app.orchard.tv.ui.theme.Type
  * The page itself follows the prototype in `docs/prototype/parental.html`, including the two rules
  * that are easy to get wrong:
  *
- *  - **0 h 0 min is "no limit", and must stay reachable on the remote.** The hour half shows 不限
- *    rather than hiding the row, and → out of it gives a quarter of an hour — not an hour, which
- *    would make 15 minutes three presses away. See [Limits.withDailyHours].
+ *  - **Both ends of the day's stepper must stay reachable on the remote.** 0 is 不可看 and shows
+ *    so in words rather than as "0 分钟"; 720 is 不限. ← at 0 lands on 720 and → at 720 lands back
+ *    on 0, so neither end is a run of presses away (2026-12-08, see [Limits.withDailyStep]).
  *  - **With no session limit the interval never triggers**, so its row is greyed and cannot take
  *    focus, with a note saying why: a limit the parent set that silently never fires is worse than
  *    no limit at all (spec, 设置项).
@@ -327,7 +327,7 @@ private fun SettingsPage(
                 // locks tonight.
                 ActionRow(
                     label = R.string.parental_daily,
-                    value = stringResource(R.string.parental_daily_today, durationText(todayMinutes(ui.limits))),
+                    value = stringResource(R.string.parental_daily_today, dailyText(todayMinutes(ui.limits))),
                     first = true,
                     onClick = onOpenDays,
                     focusRequester = dailyFocus,
@@ -494,7 +494,7 @@ private fun PageHeader(ui: Parental.Ui) {
         Column(horizontalAlignment = Alignment.End) {
             Reading(
                 label = R.string.parental_used_today,
-                value = durationText(ui.dailyUsedMs),
+                value = elapsedText(ui.dailyUsedMs),
                 of = null,
                 fraction = fractionOf(ui.dailyUsedMs, ui.dailyBudgetMs),
             )
@@ -505,7 +505,7 @@ private fun PageHeader(ui: Parental.Ui) {
             val limited = ui.sessionBudgetMs > 0L
             Reading(
                 label = R.string.parental_session_used,
-                value = durationText(ui.sessionUsedMs),
+                value = elapsedText(ui.sessionUsedMs),
                 of = if (limited) durationText(ui.sessionBudgetMs) else stringResource(R.string.parental_unlimited),
                 fraction = null,
             )
@@ -548,10 +548,12 @@ private fun Reading(label: Int, value: String, of: String?, fraction: Float?) {
 }
 
 /**
- * 每日观看时长: hours and minutes in one control, as the spec insists (its keys are unlike every
- * other row's). Left and right move the value, up and down — and OK, which is easier to press on a
- * remote — move between the two halves. Because left and right are taken, only one half is white at
- * a time, and the note below says how it works.
+ * 每日观看时长, one row per weekday: a single stepper, half an hour a press (2026-12-08).
+ *
+ * This replaced an hours-and-minutes pair. That control needed two focus stops and two key maps to
+ * set a number the phone page sets with one press, and the quarter-hour stops meant 45 and 90 were
+ * several presses away. The stops now match the phone exactly: 0, 30, … 720, and the two ends wrap
+ * into each other — ← at 0 (不可看) goes to 720 (不限), → at 720 comes back to 0.
  *
  * One of these per weekday on [DaysPage]; [label] is the day, [today] marks the one being counted
  * right now.
@@ -566,93 +568,14 @@ private fun DailyRow(
     onChange: (Int) -> Unit,
     onFocused: () -> Unit,
 ) {
-    val hours = minutes / 60
-    val mins = minutes % 60
-    val minutesFocus = remember { FocusRequester() }
     SettingRow(label, first = first, suffix = if (today) stringResource(R.string.parental_today) else null) {
-        Row(
-            Modifier.clip(RoundedCornerShape(11.dp)).background(Palette.Fill).padding(2.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            StepSegment(
-                // 0 h 0 min says what it means here rather than two zeroes.
-                text = if (minutes == 0) stringResource(R.string.parental_unlimited) else stringResource(R.string.parental_hours, hours),
-                focusRequester = focusRequester,
-                onFocused = onFocused,
-                onKey = { e ->
-                    val down = e.type == KeyEventType.KeyDown
-                    when (e.nativeKeyEvent.keyCode) {
-                        NativeKeyEvent.KEYCODE_DPAD_LEFT -> { if (down) onChange(stepHours(minutes, -1)); true }
-                        NativeKeyEvent.KEYCODE_DPAD_RIGHT -> { if (down) onChange(stepHours(minutes, 1)); true }
-                        // Down and OK go to the minutes half when there is one; at 不限 there is
-                        // none, so down falls through to the row below.
-                        NativeKeyEvent.KEYCODE_DPAD_DOWN -> if (minutes == 0) false else { if (down) runCatching { minutesFocus.requestFocus() }; true }
-                        NativeKeyEvent.KEYCODE_DPAD_CENTER, NativeKeyEvent.KEYCODE_ENTER, NativeKeyEvent.KEYCODE_NUMPAD_ENTER ->
-                            if (minutes == 0) true else { if (down) runCatching { minutesFocus.requestFocus() }; true }
-                        else -> false
-                    }
-                },
-            )
-            if (minutes > 0) {
-                StepSegment(
-                    text = stringResource(R.string.parental_minutes, mins),
-                    focusRequester = minutesFocus,
-                    onFocused = onFocused,
-                    onKey = { e ->
-                        val down = e.type == KeyEventType.KeyDown
-                        when (e.nativeKeyEvent.keyCode) {
-                            NativeKeyEvent.KEYCODE_DPAD_LEFT -> { if (down) onChange(stepMinutes(minutes, -1)); true }
-                            NativeKeyEvent.KEYCODE_DPAD_RIGHT -> { if (down) onChange(stepMinutes(minutes, 1)); true }
-                            // Up goes back to the hours half, as the spec's key map says; down is
-                            // left alone so focus can leave the row downwards.
-                            NativeKeyEvent.KEYCODE_DPAD_UP ->
-                                { if (down) runCatching { focusRequester.requestFocus() }; true }
-                            NativeKeyEvent.KEYCODE_DPAD_CENTER, NativeKeyEvent.KEYCODE_ENTER, NativeKeyEvent.KEYCODE_NUMPAD_ENTER ->
-                                { if (down) runCatching { focusRequester.requestFocus() }; true }
-                            else -> false
-                        }
-                    },
-                )
-            }
-        }
-    }
-}
-
-/** Half of the day's control: arrows on both sides of the value, white while it holds the focus. */
-@Composable
-private fun StepSegment(
-    text: String,
-    focusRequester: FocusRequester,
-    onFocused: () -> Unit,
-    onKey: (KeyEvent) -> Boolean,
-) {
-    // No scale on focus: the segment turning white is the cue, and growing it would push the other
-    // half of the pair around.
-    Pressable(
-        onClick = {},
-        focusRequester = focusRequester,
-        focusedScale = 1f,
-        onKey = onKey,
-    ) { state ->
-        LaunchedEffect(state.focused) { if (state.focused) onFocused() }
-        val bg by animateColorAsState(
-            if (state.focused) Palette.Focus else Color.Transparent,
-            tween(140, easing = Motion.EaseOut), label = "daily-segment",
+        Stepper(
+            text = dailyText(minutes),
+            enabled = true,
+            onAdjust = onChange,
+            focusRequester = focusRequester,
+            onFocused = onFocused,
         )
-        val fg = if (state.focused) Palette.OnFocus else Palette.Label
-        Row(
-            Modifier.clip(RoundedCornerShape(9.dp)).background(bg).height(30.dp).padding(horizontal = 3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            GlyphIcon(Glyph.ChevronLeft, fg.copy(alpha = 0.5f), 12.dp)
-            BasicText(
-                text,
-                style = Type.Body.copy(color = fg, textAlign = TextAlign.Center),
-                modifier = Modifier.width(68.dp),
-                maxLines = 1,
-            )
-            GlyphIcon(Glyph.ChevronRight, fg.copy(alpha = 0.5f), 12.dp)
-        }
     }
 }
 
@@ -665,12 +588,16 @@ private fun Stepper(
     text: String,
     enabled: Boolean,
     onAdjust: (Int) -> Unit,
-    onFocused: () -> Unit,
+    focusRequester: FocusRequester? = null,
+    // Last on purpose: the call sites pass this as a trailing lambda (`Stepper(…) { note = … }`),
+    // and a parameter after it would take that lambda instead.
+    onFocused: () -> Unit = {},
 ) {
     Pressable(
         onClick = {},
         enabled = enabled,
         focusedScale = 1f,
+        focusRequester = focusRequester,
         onKey = { e ->
             val down = e.type == KeyEventType.KeyDown
             when (e.nativeKeyEvent.keyCode) {
@@ -755,7 +682,7 @@ private fun DaysPage(
                         first = weekday == 1,
                         today = weekday == today,
                         focusRequester = focusers[weekday - 1],
-                        onChange = { onLimits(limits.withDaily(weekday, it)) },
+                        onChange = { onLimits(limits.withDailyStep(it, weekday)) },
                         onFocused = { },
                     )
                 }
@@ -930,14 +857,6 @@ private fun Group(rows: @Composable ColumnScope.() -> Unit) {
 private val ROW = 46.dp
 
 // ---- the numbers ----
-
-/**
- * ← or → on the hours half: a whole hour, except out of 不限, where → gives the first quarter of an
- * hour. The rounding rules live in [Limits] with their tests; these two only put them in order.
- */
-private fun stepHours(minutes: Int, dir: Int): Int = Limits(dailyMinutes = minutes).withDailyHours(dir).dailyMinutes
-
-private fun stepMinutes(minutes: Int, dir: Int): Int = Limits(dailyMinutes = minutes).withDailyMinutes(dir).dailyMinutes
 
 /** The three signals as the page names them: how exactly the count can be trusted. */
 @Composable

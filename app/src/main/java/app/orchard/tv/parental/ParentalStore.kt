@@ -76,7 +76,7 @@ class ParentalStore(context: Context) {
         fun clamped() = Limits(
             sessionMinutes = sessionMinutes.coerceIn(0, MAX_SESSION_MINUTES),
             intervalMinutes = intervalMinutes.coerceIn(INTERVAL_MIN_MINUTES, MAX_INTERVAL_MINUTES),
-            dailyByWeekday = normalisedDays().map { it.coerceIn(0, MAX_DAILY_MINUTES) },
+            dailyByWeekday = normalisedDays().map { it.coerceIn(0, NO_LIMIT_MINUTES) },
             quizAwardMinutes = quizAwardMinutes.coerceIn(0, MAX_AWARD_MINUTES),
             quizAwardDailyMinutes = quizAwardDailyMinutes.coerceIn(0, MAX_AWARD_DAILY_MINUTES),
         ).let { it.copy(dailyMinutes = it.dailyByWeekday[0]) }
@@ -84,7 +84,7 @@ class ParentalStore(context: Context) {
         /** Seven entries whatever was handed in: a short list would index out of bounds later. */
         private fun normalisedDays(): List<Int> =
             if (dailyByWeekday.size == WEEK_DAYS) dailyByWeekday
-            else List(WEEK_DAYS) { dailyByWeekday.getOrElse(it) { 0 } }
+            else List(WEEK_DAYS) { dailyByWeekday.getOrElse(it) { NO_LIMIT_MINUTES } }
 
         // ---- what one press of ← or → does on the settings page ----
         //
@@ -93,57 +93,30 @@ class ParentalStore(context: Context) {
         // can be read and tested without a screen.
 
         /**
-         * A whole hour either way for one day of the week (ISO: 1 = Monday). Out of 0 — "no
-         * limit" — → gives a quarter of an hour, which is the first stop the panel has (spec,
-         * 界面: 0h0m must stay reachable and leaving it must not mean jumping to 1 hour to get 15
-         * minutes); ← has nowhere to go.
+         * Half an hour either way for one day of the week (ISO: 1 = Monday), and the two ends wrap
+         * into each other (2026-12-08): ← at 0 — 不可看 — lands on [NO_LIMIT_MINUTES], and → there
+         * lands back on 0. The day the parent took away and the day with no ceiling are the two
+         * things a parent most often wants, so each is one press from the other rather than a run
+         * of presses through every number in between.
+         *
+         * The hours-and-minutes pair this replaced was two controls to reach a number the phone
+         * page sets in one, and the 15-minute stops made 45 and 90 several presses apart.
          */
-        fun withDailyHours(delta: Int, weekday: Int = MONDAY): Limits {
+        fun withDailyStep(delta: Int, weekday: Int = MONDAY): Limits {
             if (delta == 0) return this
-            return withDay(weekday, steppedHours(dailyMinutesFor(weekday), delta))
-        }
-
-        /**
-         * One press takes the minutes half to its next stop: 45, 30, 15, 1, and out to 0 — "no
-         * limit". The 1 is not a limit a home keeps. It is there because one minute is enough to
-         * reach the lock screen, which is how 「去做题，换时长」 gets walked through without sitting
-         * through a quarter of an hour of video first (docs/PARENTAL.md, 设置项).
-         */
-        fun withDailyMinutes(delta: Int, weekday: Int = MONDAY): Limits {
-            if (delta == 0) return this
-            return withDay(weekday, steppedMinutes(dailyMinutesFor(weekday), delta))
+            return withDay(weekday, steppedDaily(dailyMinutesFor(weekday), delta))
         }
 
         /** The same budget for all seven days, for a page that offers one number (the probe, tests). */
         fun withEveryDay(minutes: Int): Limits {
-            val each = minutes.coerceIn(0, MAX_DAILY_MINUTES)
+            val each = minutes.coerceIn(0, NO_LIMIT_MINUTES)
             return copy(dailyMinutes = each, dailyByWeekday = List(WEEK_DAYS) { each })
         }
 
-        private fun steppedHours(minutes: Int, delta: Int): Int {
-            if (minutes == 0) return if (delta > 0) 15 else 0
-            val hours = (minutes / 60 + delta).coerceIn(0, MAX_HOURS)
-            // Twelve hours is the top: a quarter of an hour does not fit after it, and the store
-            // would clamp 12h45m down to 12h behind the panel's back. The same goes for the minute
-            // stop: it lives inside the first hour only, and carrying 1 up would leave the panel
-            // showing 1h1m — a value neither half can produce by stepping.
-            val quarter = minutes % 60
-            val rest = if (hours == MAX_HOURS || quarter == 1) 0 else quarter
-            return (hours * 60 + rest).coerceAtMost(MAX_DAILY_MINUTES)
-        }
-
-        private fun steppedMinutes(minutes: Int, delta: Int): Int {
-            val hours = minutes / 60
-            val stops = when {
-                hours >= MAX_HOURS -> DAILY_MINUTES_AT_THE_TOP
-                hours == 0 -> DAILY_MINUTES_FIRST_HOUR
-                else -> DAILY_MINUTES_LATER
-            }
-            // The nearest stop at or below what is stored, so a value written from the phone that
-            // falls between two stops still moves in the direction the press asks for.
-            val at = stops.indexOfLast { it <= minutes % 60 }.coerceAtLeast(0)
-            val next = stops[(at + delta).coerceIn(0, stops.lastIndex)]
-            return hours * 60 + next
+        private fun steppedDaily(minutes: Int, delta: Int): Int = when {
+            delta > 0 && minutes >= NO_LIMIT_MINUTES -> 0
+            delta < 0 && minutes <= 0 -> NO_LIMIT_MINUTES
+            else -> (minutes + delta * DAILY_STEP_MINUTES).coerceIn(0, NO_LIMIT_MINUTES)
         }
 
         /** One day set outright, for a control that works out the new value itself. */
@@ -152,7 +125,7 @@ class ParentalStore(context: Context) {
         /** One day rewritten, with [dailyMinutes] carried along so the two cannot disagree. */
         private fun withDay(weekday: Int, minutes: Int): Limits {
             val days = normalisedDays().toMutableList()
-            days[dayIndex(weekday)] = minutes.coerceIn(0, MAX_DAILY_MINUTES)
+            days[dayIndex(weekday)] = minutes.coerceIn(0, NO_LIMIT_MINUTES)
             return copy(dailyMinutes = days[0], dailyByWeekday = days)
         }
 
@@ -160,13 +133,13 @@ class ParentalStore(context: Context) {
         fun withSession(delta: Int): Limits =
             copy(sessionMinutes = stepped(sessionMinutes, delta, 15, 0, MAX_SESSION_MINUTES))
 
-        /** A quarter of an hour per press, down to 0 — "answering questions earns nothing". */
+        /** Half an hour per press since 2026-12-08, down to 0 — "answering questions earns nothing". */
         fun withQuizAward(delta: Int): Limits =
-            copy(quizAwardMinutes = stepped(quizAwardMinutes, delta, 15, 0, MAX_AWARD_MINUTES))
+            copy(quizAwardMinutes = stepped(quizAwardMinutes, delta, 30, 0, MAX_AWARD_MINUTES))
 
-        /** A quarter of an hour per press, down to 0 — no ceiling, which is the same as off. */
+        /** Half an hour per press, down to 0 — no ceiling, which is the same as off. */
         fun withQuizAwardDay(delta: Int): Limits =
-            copy(quizAwardDailyMinutes = stepped(quizAwardDailyMinutes, delta, 15, 0, MAX_AWARD_DAILY_MINUTES))
+            copy(quizAwardDailyMinutes = stepped(quizAwardDailyMinutes, delta, 30, 0, MAX_AWARD_DAILY_MINUTES))
 
         /** Ten minutes, never 0: with no session limit there is nothing for the interval to follow. */
         fun withInterval(delta: Int): Limits =
@@ -217,11 +190,14 @@ class ParentalStore(context: Context) {
             val legacy = prefs.getInt(KEY_DAILY, UNSET)
             when {
                 legacy == UNSET -> DEFAULT_DAILY_BY_WEEKDAY
+                // A single value from before the week was separate. 0 there meant 不限, which is
+                // NO_LIMIT_MINUTES since 2026-12-08; reading it as 不可看 would lock the television
+                // on the first start after the update.
                 legacy > 0 -> List(WEEK_DAYS) { legacy }
-                else -> DEFAULT_DAILY_BY_WEEKDAY
+                else -> List(WEEK_DAYS) { NO_LIMIT_MINUTES }
             }
         } else {
-            stored.map { if (it == UNSET) 0 else it }
+            migratedDays(stored)
         }
         return Limits(
             dailyMinutes = daily[0],
@@ -233,9 +209,33 @@ class ParentalStore(context: Context) {
         ).clamped()
     }
 
+    /**
+     * The seven stored days read under the 2026-12-08 meaning, rewriting the old 0s once.
+     *
+     * Until this build 0 was 不限; from it, 0 is 不可看. The numbers did not change, their meaning
+     * did, and a stored set has no way to say which reading it was written under — so the first read
+     * after the update turns every 0/UNSET into [Limits.NO_LIMIT_MINUTES] and records that it did.
+     * A household that genuinely wants a day with no watching sets it afterwards; the two meanings
+     * are one press apart on the panel.
+     */
+    private fun migratedDays(stored: List<Int>): List<Int> {
+        val days = stored.map { if (it == UNSET) NO_LIMIT_MINUTES else it }
+        if (prefs.getBoolean(KEY_DAILY_SEMANTICS, false)) return days
+        val fixed = days.map { if (it <= 0) NO_LIMIT_MINUTES else it }
+        prefs.edit {
+            putBoolean(KEY_DAILY_SEMANTICS, true)
+            for (weekday in 1..WEEK_DAYS) putInt(dayKeyOf(weekday), fixed[weekday - 1])
+            putInt(KEY_DAILY, fixed[0])
+        }
+        return fixed
+    }
+
     fun saveLimits(limits: Limits) {
         val fit = limits.clamped()
         prefs.edit {
+            // What is written here is written under the 2026-12-08 meaning, so a 0 the parent set —
+            // 不可看 — must not be read back as an old 0 and turned into 720 by [migratedDays].
+            putBoolean(KEY_DAILY_SEMANTICS, true)
             // Monday's value stays in the old key: it is what an older server and the acceptance
             // script read, and the wire protocol keeps sending it.
             putInt(KEY_DAILY, fit.dailyMinutes)
@@ -342,11 +342,31 @@ class ParentalStore(context: Context) {
         const val MONDAY = 1
 
         /**
+         * The top of the daily stepper, and what 不限 means since 2026-12-08. It is a plain number
+         * rather than a sentinel: 0 is now the other end (不可看), and a television that read 0 as
+         * "no limit" would lock itself the moment the meaning moved.
+         */
+        const val NO_LIMIT_MINUTES = MAX_DAILY_MINUTES
+
+        /** What one press of the day's stepper moves by, in minutes (2026-12-08, half hours). */
+        const val DAILY_STEP_MINUTES = 30
+
+        /**
          * What a television with no seven-day setting starts from (2026-12-06, the owner's choice):
          * Monday to Thursday unlimited, Friday to Sunday one hour. A home that already had a single
          * daily value keeps it on every day instead — see [limits].
          */
-        val DEFAULT_DAILY_BY_WEEKDAY = listOf(0, 0, 0, 0, 60, 60, 60)
+        val DEFAULT_DAILY_BY_WEEKDAY = listOf(
+            NO_LIMIT_MINUTES, NO_LIMIT_MINUTES, NO_LIMIT_MINUTES, NO_LIMIT_MINUTES, 60, 60, 60,
+        )
+
+        /**
+         * Set once the stored days have been read under the 2026-12-08 meaning. Before this flag, a
+         * 0 in the store was 不限; after it, 0 is 不可看, so the first start rewrites them — see
+         * [limits]. Without it, upgrading would take Monday to Thursday away from a household that
+         * had asked for no limit at all.
+         */
+        private const val KEY_DAILY_SEMANTICS = "daily_semantics_v2"
 
         /** 0-based index into [Limits.dailyByWeekday] for an ISO weekday (1 = Monday). */
         fun dayIndex(weekday: Int): Int = (weekday - 1).coerceIn(0, WEEK_DAYS - 1)
@@ -363,19 +383,6 @@ class ParentalStore(context: Context) {
 
         /** What a key that was never written reads as: below every legal value. */
         private const val UNSET = -1
-
-        /** The daily top in whole hours: 12, what the hour half of the panel's stepper stops at. */
-        private const val MAX_HOURS = MAX_DAILY_MINUTES / 60
-
-        /**
-         * What the minutes half of the day's row can hold, in the order a press walks through it:
-         * the quarter-hours, and inside the first hour a stop at 1 minute as well — short enough
-         * to reach the lock screen in a minute, which is how 「去做题，换时长」 gets verified.
-         * Above the first hour the stop is gone, and at twelve hours there is no room left at all.
-         */
-        private val DAILY_MINUTES_FIRST_HOUR = intArrayOf(0, 1, 15, 30, 45)
-        private val DAILY_MINUTES_LATER = intArrayOf(0, 15, 30, 45)
-        private val DAILY_MINUTES_AT_THE_TOP = intArrayOf(0)
 
         /** 60 minutes: the top of the session stepper. */
         const val MAX_SESSION_MINUTES = 60
