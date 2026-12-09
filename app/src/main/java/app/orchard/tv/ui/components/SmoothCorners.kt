@@ -2,15 +2,28 @@ package app.orchard.tv.ui.components
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.BitmapShader
+import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.Shader
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.core.graphics.createBitmap
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
@@ -36,11 +49,83 @@ fun smoothRectPath(rect: Rect, radius: Float, bottomRadius: Float = radius, smoo
 /** White inside a [w]×[h] rect with continuous corners, clear outside; made once per size. */
 fun smoothMask(w: Int, h: Int, radius: Float, bottomRadius: Float = radius): Bitmap =
     baked(listOf("mask", w, h, radius, bottomRadius)) {
-        createBitmap(w, h).also {
+        createBitmap(w, h, Bitmap.Config.ALPHA_8).also {
             val path = smoothRectPath(Rect(0f, 0f, w.toFloat(), h.toFloat()), radius, bottomRadius).asAndroidPath()
             Canvas(it).drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE })
-        }.frozen()
+        }.frozenAlpha()
     }
+
+/** White in a band [width] wide just inside a [w]×[h] continuous outline, clear elsewhere; made once per size. */
+fun smoothRing(w: Int, h: Int, radius: Float, width: Float): Bitmap =
+    baked(listOf("ring-in", w, h, radius, width)) {
+        createBitmap(w, h, Bitmap.Config.ALPHA_8).also {
+            val canvas = Canvas(it)
+            canvas.drawPath(
+                smoothRectPath(Rect(0f, 0f, w.toFloat(), h.toFloat()), radius).asAndroidPath(),
+                Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE },
+            )
+            canvas.drawPath(
+                smoothRectPath(Rect(width, width, w - width, h - width), (radius - width).coerceAtLeast(0f)).asAndroidPath(),
+                Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR) },
+            )
+        }.frozenAlpha()
+    }
+
+/**
+ * [src] stretched over [w]×[h] and cut to continuous corners, for a picture that would otherwise
+ * be clipped every frame. Not kept here: the caller holds it. Off the main thread where it can be.
+ */
+fun smoothCut(src: Bitmap, w: Int, h: Int, radius: Float): Bitmap =
+    createBitmap(w.coerceAtLeast(1), h.coerceAtLeast(1)).also {
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            shader = BitmapShader(src, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+                .apply { setLocalMatrix(Matrix().apply { setScale(w.toFloat() / src.width, h.toFloat() / src.height) }) }
+        }
+        Canvas(it).drawPath(smoothRectPath(Rect(0f, 0f, w.toFloat(), h.toFloat()), radius).asAndroidPath(), fill)
+    }.frozenDisplay()
+
+/**
+ * clip + background with continuous corners: the baked mask in [color], one image draw, nothing
+ * clipped. Children are not clipped, so it suits a plate of color with padded content on it.
+ */
+fun Modifier.smoothBackground(color: Color, radius: Dp): Modifier = drawWithCache {
+    val w = size.width.roundToInt()
+    val h = size.height.roundToInt()
+    val mask = if (w > 0 && h > 0 && color.alpha > 0f) smoothMask(w, h, radius.toPx()).asImageBitmap() else null
+    val tint = ColorFilter.tint(color)
+    onDrawBehind { if (mask != null) drawImage(mask, dstSize = IntSize(w, h), colorFilter = tint) }
+}
+
+/**
+ * [smoothBackground] for a color that animates (a focus fill): the color is read while drawing, so
+ * each frame of its fade only draws again, without recomposing the control or remaking the cache.
+ */
+fun Modifier.smoothBackground(color: () -> Color, radius: Dp): Modifier = drawWithCache {
+    val w = size.width.roundToInt()
+    val h = size.height.roundToInt()
+    val mask = if (w > 0 && h > 0) smoothMask(w, h, radius.toPx()).asImageBitmap() else null
+    onDrawBehind {
+        val c = color()
+        if (mask != null && c.alpha > 0f) drawImage(mask, dstSize = IntSize(w, h), colorFilter = ColorFilter.tint(c))
+    }
+}
+
+/** border with continuous corners: a baked band [width] wide inside the edge, over the content. */
+fun Modifier.smoothBorder(width: Dp, color: Color, radius: Dp): Modifier = drawWithCache {
+    val w = size.width.roundToInt()
+    val h = size.height.roundToInt()
+    val ring = if (w > 0 && h > 0 && color.alpha > 0f) smoothRing(w, h, radius.toPx(), width.toPx()).asImageBitmap() else null
+    val tint = ColorFilter.tint(color)
+    onDrawWithContent {
+        drawContent()
+        if (ring != null) drawImage(ring, dstSize = IntSize(w, h), colorFilter = tint)
+    }
+}
+
+/** Disabled when software rendering (`soft_layer`) is forced or under Robolectric JVM tests. */
+@Volatile
+var allowHardwareBitmaps: Boolean =
+    android.os.Build.VERSION.SDK_INT >= 26 && android.os.Build.FINGERPRINT != "robolectric"
 
 /**
  * An immutable copy. The renderer uploads an immutable bitmap once; a mutable one used in a shader
@@ -49,10 +134,31 @@ fun smoothMask(w: Int, h: Int, radius: Float, bottomRadius: Float = radius): Bit
  */
 fun Bitmap.frozen(): Bitmap = copy(Bitmap.Config.ARGB_8888, false).also { recycle() }
 
+private fun Bitmap.frozenAlpha(): Bitmap = copy(Bitmap.Config.ALPHA_8, false).also { recycle() }
+
+/**
+ * Hardware-backed immutable copy on Android 8+ for bitmaps drawn exclusively by hardware-accelerated
+ * Compose canvases, avoiding a duplicate Native Heap pixel copy alongside GPU memory.
+ */
+fun Bitmap.frozenDisplay(recycleOriginal: Boolean = true): Bitmap {
+    if (allowHardwareBitmaps && android.os.Build.VERSION.SDK_INT >= 26) {
+        val hw = runCatching { copy(Bitmap.Config.HARDWARE, false) }.getOrNull()
+        if (hw != null) {
+            if (recycleOriginal) recycle()
+            return hw
+        }
+    }
+    return if (recycleOriginal) frozen() else if (isMutable) copy(Bitmap.Config.ARGB_8888, false) else this
+}
+
 private val bakes = object : LinkedHashMap<List<Any>, Any>(16, 0.75f, true) {
     // Sizes come and go with layout (a panel opens, the screen rotates); a few dozen is plenty.
-    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<List<Any>, Any>?) = size > 32
+    // 64: panels' rows, keys, cards and their borders are baked too, each one small.
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<List<Any>, Any>?) = size > 64
 }
+
+/** Drops baked masks and edges on low-memory signals; recreated lazily when next drawn. */
+fun trimBakedShapes() = synchronized(bakes) { bakes.clear() }
 
 /** A drawing made once per [key] (its kind and sizes) and kept while it is in use. */
 @Suppress("UNCHECKED_CAST")
