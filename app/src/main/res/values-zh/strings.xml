@@ -250,6 +250,8 @@
     <string name="st_play_hint">静止时：在第一排（双排时前两排）停 10 秒后播放，按键停下。一直：按键不停，背景压暗一点；再往下进入其余 App 时停下。</string>
     <string name="ss_show_time">时间</string>
     <string name="ss_show_time_hint">航拍和照片屏保上的时间。时间和地名会不时挪一点位置，避免烧屏。</string>
+    <string name="ss_show_place">地名</string>
+    <string name="ss_show_place_hint">航拍和照片屏保左下角的地名（航拍影片的拍摄地，或每日图片的标题）。它和时间都关掉时，也不画那层暗底。</string>
 
     <!-- 家长模块（docs/PARENTAL.md）：设置页与它前面的密码。 -->
     <string name="parental_title">家长设置</string>

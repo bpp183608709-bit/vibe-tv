@@ -680,7 +680,7 @@ fun ShelfClock(
 @Composable
 private fun heldDrift(saving: Boolean, now: LocalDateTime): DpOffset {
     var held by remember { mutableStateOf(DpOffset.Zero) }
-    if (saving) held = saverDrift(now)
+    if (saving) held = saverDrift(now)()
     return held
 }
 

@@ -276,6 +276,14 @@ object Wallpapers {
         else -> null
     }
 
+    /**
+     * For the photo screensaver: a portrait photo of the owner's whole, on a blurred copy of itself
+     * (Images.decodeWhole, issue #647); anything else as [picture]. Call off the main thread.
+     */
+    fun saverPicture(wp: Wallpaper, w: Int, h: Int): Bitmap? =
+        if (wp.kind == WallpaperKind.Photo) fileFor(wp)?.takeIf { it.exists() }?.let { Images.decodeWhole(it, w, h) }
+        else picture(wp, w, h)
+
     /** Full picture at [w]×[h] without shading, for the photo screensaver. Call off the main thread. */
     fun picture(wp: Wallpaper, w: Int, h: Int): Bitmap? = when (wp.kind) {
         WallpaperKind.Builtin -> Gradients.byKey(wp.id.removePrefix("grad:"))?.let { Gradients.render(it, w, h) }

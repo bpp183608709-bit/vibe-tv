@@ -29,6 +29,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -36,7 +37,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -51,6 +54,7 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.orchard.tv.ui.components.FilmSlot
+import app.orchard.tv.ui.components.frozenDisplay
 import app.orchard.tv.apps.AppEntry
 import app.orchard.tv.system.DiagLog
 import app.orchard.tv.ui.components.Dissolve
@@ -259,7 +263,7 @@ private fun labelShade(): ImageBitmap {
     return out.asImageBitmap()
 }
 
-/** Place name bottom-left, time top-right: how tvOS labels its screensaver. */
+/** Place name bottom-left, time top-right: how tvOS labels its screensaver. Each can be turned off in Personalize. */
 @Composable
 private fun Labels(
     caption: String?,
@@ -269,9 +273,11 @@ private fun Labels(
     shade: Boolean = true,
 ) {
     // Fades in where Home's own clock has moved to, as the photos cover it.
-    val time by animateFloatAsState(if (showTime) 1f else 0f, tween(2000), label = "time")
+    val timeState = animateFloatAsState(if (showTime) 1f else 0f, tween(2000), label = "time")
+    val showClock by remember { derivedStateOf { timeState.value > 0f } }
     Box(Modifier.fillMaxSize()) {
-        if (shade) Canvas(Modifier.fillMaxSize().diagLayer("shade")) {
+        // Both words turned off in Personalize: nothing to read, so no shade either.
+        if (shade && (AerialSettings.screensaverClock || AerialSettings.screensaverCaption)) Canvas(Modifier.fillMaxSize().diagLayer("shade")) {
             val shade = labelShadeImage
             // Just enough shade under the text to read it over bright sky or snow. Only its two
             // bands: the clear middle would cost the GPU as much to fill (Lite's SaverView.Shade).
@@ -296,7 +302,7 @@ private fun Labels(
         // photos, same TV).
         val large = AerialSettings.largeClock
         val laidOut = if (large) Type.Clock.fontSize else Type.Title.fontSize
-        if (time > 0f && AerialSettings.screensaverClock) BasicText(
+        if (showClock && AerialSettings.screensaverClock) BasicText(
             timeText(now),
             style = if (large) Type.Clock.copy(color = SaverClockStyle.color) else SaverClockStyle.copy(fontSize = laidOut),
             modifier = Modifier
@@ -304,20 +310,22 @@ private fun Labels(
                 .padding(top = SaverClockTop, start = SaverClockSide, end = SaverClockSide)
                 .graphicsLayer {
                     val s = SaverClockStyle.fontSize.toPx() / laidOut.toPx()
+                    val d = drift()
                     transformOrigin = TransformOrigin(if (AerialSettings.clockRight) 1f else 0f, 0f)
                     scaleX = s
                     scaleY = s
-                    alpha = time
-                    translationX = drift.x.toPx()
-                    translationY = drift.y.toPx()
+                    alpha = timeState.value
+                    translationX = d.x.toPx()
+                    translationY = d.y.toPx()
                 },
         )
-        AnimatedContent(
+        // Turned off in Personalize: the place name goes at once, mid-film too.
+        if (AerialSettings.screensaverCaption) AnimatedContent(
             targetState = caption.orEmpty(),
             // One after the other: two names fading across each other in the same place smeared.
             transitionSpec = { fadeIn(tween(600, delayMillis = 400, easing = Motion.EaseOut)) togetherWith fadeOut(tween(400, easing = Motion.EaseOut)) },
             modifier = Modifier.align(Alignment.BottomStart).padding(start = 56.dp, bottom = 44.dp)
-                .graphicsLayer { translationX = drift.x.toPx(); translationY = -drift.y.toPx() },
+                .graphicsLayer { val d = drift(); translationX = d.x.toPx(); translationY = -d.y.toPx() },
             label = "caption",
         ) { text ->
             BasicText(
@@ -340,13 +348,15 @@ private fun Labels(
  * issue #416). Too little to read as movement; the clock screensaver moves its clock by itself.
  */
 @Composable
-internal fun saverDrift(now: LocalDateTime): DpOffset {
+internal fun saverDrift(now: LocalDateTime): () -> DpOffset {
     val slot = now.toLocalDate().toEpochDay() * 720 + (now.hour * 60 + now.minute) / 2
     val rnd = remember(slot) { Random(slot) }
     val target = remember(slot) { DpOffset(SaverDriftX * (rnd.nextFloat() * 2 - 1), SaverDriftY * (rnd.nextFloat() * 2 - 1)) }
-    val x by animateDpAsState(target.x, tween(6000, easing = Motion.EaseInOut), label = "drift-x")
-    val y by animateDpAsState(target.y, tween(6000, easing = Motion.EaseInOut), label = "drift-y")
-    return DpOffset(x, y)
+    val x = animateDpAsState(target.x, tween(6000, easing = Motion.EaseInOut), label = "drift-x")
+    val y = animateDpAsState(target.y, tween(6000, easing = Motion.EaseInOut), label = "drift-y")
+    // Read in the draw phase, not in composition: the wander eases over six seconds, and reading it
+    // here recomposed this whole screen every frame of it (ca6e4f2 upstream).
+    return remember(x, y) { { DpOffset(x.value, y.value) } }
 }
 
 private val SaverDriftX = 24.dp
@@ -413,7 +423,10 @@ private fun AerialSaver(
     val film = films[index.mod(films.size)]
 
     // Black veil that lifts once the film is actually moving, and drops when the viewer skips.
-    val veil by animateFloatAsState(if (playing) 0f else 1f, tween(if (playing) 1500 else 400), label = "veil")
+    // Quickly in Dolby Vision: the TV went black already as it changed mode, and a second and a
+    // half more of black on top read as the screensaver being slow to start.
+    val liftMs = if (quality == AerialQuality.DolbyVision) DV_LIFT_MS else 1500
+    val veil by animateFloatAsState(if (playing) 0f else 1f, tween(if (playing) liftMs else 400), label = "veil")
 
     fun load(at: Int, fromMs: Long = 0L) {
         player.setMediaItems(films.map { AerialStream.mediaItem(it, quality, aerialsOverHttp) }, at, fromMs)
@@ -543,6 +556,9 @@ private fun AerialSaver(
 /** How long before a film whose decoder would not open is tried once more at the same quality. */
 private const val RETRY_MS = 1_500L
 
+/** How quickly the black lifts off a Dolby Vision film once it moves. */
+private const val DV_LIFT_MS = 400
+
 /** How long a film may take to show its first frame before the next one is tried. */
 private const val STALL_MS = 8_000L
 
@@ -573,7 +589,11 @@ private fun PhotoSaver(
         if (pool.isEmpty()) return@LaunchedEffect
         if (carried == null || slide != 0) {
             val wp = pool[slide.mod(pool.size)]
-            val bmp = withContext(Dispatchers.Default) { Wallpapers.picture(wp, Wallpapers.screenW, Wallpapers.screenH)?.asImageBitmap() }
+            // The owner's portraits whole, on a blurred copy of themselves (Images.decodeWhole); frozen
+            // to hardware memory, as it is only ever drawn by this Canvas.
+            val bmp = withContext(Dispatchers.Default) {
+                Wallpapers.saverPicture(wp, Wallpapers.screenW, Wallpapers.screenH)?.frozenDisplay()?.asImageBitmap()
+            }
             if (bmp != null) image = slide to bmp
         }
         delay(18_000)
@@ -593,18 +613,25 @@ private fun PhotoSaver(
     // Each photo fades in over the last, which stays whole beneath it (no dip to black mid-way).
     Dissolve(targetState = image, durationMs = 2000, easing = LinearEasing, label = "photo") { current ->
         if (current != null) {
-            // Ken Burns: a slow push in, alternating direction slide to slide.
+            // Ken Burns: a slow push in, alternating direction slide to slide. Skipped on Lite
+            // devices where continuous full-screen scaling heats up weak GPUs during an idle
+            // screensaver.
             val push = remember { Animatable(0f) }
-            LaunchedEffect(Unit) { if (!reduced) push.animateTo(1f, tween(20_000, easing = LinearEasing)) }
+            LaunchedEffect(Unit) { if (!reduced && !AerialSettings.lite) push.animateTo(1f, tween(20_000, easing = LinearEasing)) }
             val dir = if (current.first.mod(2) == 0) 1f else -1f
             Canvas(
-                Modifier.fillMaxSize().graphicsLayer {
+                // Clipped: the push in scales the picture past the screen's edges, and unclipped
+                // that drew over whatever frame was recorded above it.
+                Modifier.fillMaxSize().clipToBounds().graphicsLayer {
                     val s = 1.04f + 0.08f * push.value
                     scaleX = s; scaleY = s
                     translationX = dir * (push.value - 0.5f) * 40.dp.toPx()
+                    // No offscreen buffer for a layer that only scales: it would cost a full-screen
+                    // copy a frame while the photo drifts.
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
                 },
             ) {
-                drawImage(current.second, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()), filterQuality = FilterQuality.Medium)
+                drawImage(current.second, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()), filterQuality = FilterQuality.Low)
             }
         }
     }
