@@ -263,6 +263,24 @@ object Parental {
         return if (ui.state == WatchTimer.State.Interval && ends > nowElapsed) ((ends - nowElapsed) / 1000L).toInt() else 0
     }
 
+    /**
+     * Milliseconds left before the next lock, for the word before it ([LimitNotice]): the nearer of
+     * the day's and the session's limits, unrounded. Null when nothing is going to run out — no
+     * limit set, a parent window open, the day pardoned — or when the lock is already up.
+     *
+     * The counters are read raw, not through [ui]: that is published at minute resolution, and
+     * "four minutes fifty seconds left" has to cross five minutes on the second it does.
+     */
+    fun untilLockMs(nowElapsed: Long = SystemClock.elapsedRealtime()): Long? {
+        if (store == null) return null
+        if (timer.state != WatchTimer.State.Normal) return null
+        if (timer.dailyUnrestricted) return null
+        val snap = timer.snapshot()
+        val dayLeft = if (snap.dailyPardoned) null else (timer.dailyBudgetMs - snap.dailyUsedMs).coerceAtLeast(0L)
+        val sessionLeft = if (timer.sessionBudgetMs > 0L) (timer.sessionBudgetMs - snap.sessionUsedMs).coerceAtLeast(0L) else null
+        return listOfNotNull(dayLeft, sessionLeft).minOrNull()
+    }
+
     /** Seconds left of the parent window, 0 when none is open. */
     fun windowLeftSec(nowElapsed: Long = SystemClock.elapsedRealtime()): Int {
         val ends = timer.windowEndsAt

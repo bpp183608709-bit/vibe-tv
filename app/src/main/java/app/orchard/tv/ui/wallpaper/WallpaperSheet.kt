@@ -11,7 +11,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -57,7 +56,6 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -78,7 +76,6 @@ import app.orchard.tv.ui.theme.GlyphIcon
 import app.orchard.tv.ui.theme.Motion
 import app.orchard.tv.ui.theme.Palette
 import app.orchard.tv.ui.theme.Type
-import app.orchard.tv.wallpaper.PhoneServer
 import app.orchard.tv.wallpaper.AerialFormats
 import app.orchard.tv.wallpaper.AerialQuality
 import app.orchard.tv.wallpaper.ScreensaverMode
@@ -113,19 +110,8 @@ fun WallpaperSheet(
     warm: Boolean = false,
 ) {
     val context = LocalContext.current
-    var phoneUrl by remember { mutableStateOf<String?>(null) }
-    var qr by remember { mutableStateOf<ImageBitmap?>(null) }
 
     BackHandler(enabled = visible, onBack = onDismiss)
-
-    // The phone page listens all along (PhoneServer.listen); the address is read again each time,
-    // as the TV's may have changed.
-    LaunchedEffect(visible) {
-        if (!visible) return@LaunchedEffect
-        val url = withContext(Dispatchers.IO) { PhoneServer.start(context) }
-        phoneUrl = url
-        qr = url?.let { withContext(Dispatchers.Default) { PhoneServer.qr(it).asImageBitmap() } }
-    }
 
     val shown = remember { MutableTransitionState(false) }
     shown.targetState = visible
@@ -348,9 +334,11 @@ fun WallpaperSheet(
                     }
                 }
                 Spacer(Modifier.height(24.dp))
+                // No phone card beside the settings any more (2026-12-09): the built-in phone page
+                // is still served (PhoneServer.listen, from Home's start) for an address already
+                // bookmarked, but the TV no longer puts its QR code up — the parent's phone page is
+                // tvparent.vibedemo.cn. Option C of docs/UPSTREAM-2.x-评估与拣选.md.
             }
-            Spacer(Modifier.width(28.dp))
-            PhoneCard(phoneUrl, qr)
         }
     }
 
@@ -718,34 +706,6 @@ private fun ScreensaverChoice(onStart: () -> Unit, onFocusMode: (ScreensaverMode
                 GlyphIcon(Glyph.Play, fg, 14.dp)
                 BasicText(stringResource(R.string.ss_start), style = Type.Body.copy(color = fg))
             }
-        }
-    }
-}
-
-@Composable
-private fun PhoneCard(url: String?, qr: ImageBitmap?) {
-    Column(Modifier.width(220.dp).padding(top = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(
-            Modifier.size(176.dp).clip(RoundedCornerShape(18.dp)).background(Color.White).padding(14.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (qr != null) {
-                Image(qr, contentDescription = null, contentScale = ContentScale.Fit, filterQuality = FilterQuality.None, modifier = Modifier.fillMaxSize())
-            } else {
-                GlyphIcon(Glyph.Offline, Color.Black.copy(alpha = 0.35f), 40.dp)
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-        BasicText(stringResource(R.string.wp_phone_title), style = Type.Headline)
-        Spacer(Modifier.height(4.dp))
-        BasicText(
-            stringResource(if (url != null) R.string.wp_phone_body else R.string.wp_phone_offline),
-            style = Type.Caption.copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
-        )
-        if (url != null) {
-            Spacer(Modifier.height(6.dp))
-            // The whole address, token and all, to type into a computer's browser.
-            BasicText(url.removePrefix("http://"), style = Type.Caption.copy(color = Palette.SecondaryLabel))
         }
     }
 }

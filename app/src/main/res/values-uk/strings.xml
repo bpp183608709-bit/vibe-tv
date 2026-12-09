@@ -258,6 +258,8 @@
     <string name="parental_unlimited">Без обмежень</string>
     <string name="parental_nowatch">Не дивитися</string>
     <string name="parental_lock_nowatch">Батьки заборонили перегляд на сьогодні; запитаннями час теж не заробити.</string>
+    <string name="parental_warn_minutes">Залишилося близько %1$d хв</string>
+    <string name="parental_warn_last">Залишилася одна хвилина. Додивіться цей момент — і перерва.</string>
     <string name="parental_lock_nowatch_title">Сьогодні без перегляду</string>
     <string name="parental_hours">%1$d год</string>
     <string name="parental_minutes">%1$d хв</string>

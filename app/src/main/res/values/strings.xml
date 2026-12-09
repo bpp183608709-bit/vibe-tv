@@ -266,6 +266,8 @@
     <string name="parental_unlimited">Unlimited</string>
     <string name="parental_nowatch">No watching</string>
     <string name="parental_lock_nowatch">A parent set today to no watching; answering questions cannot earn any time either.</string>
+    <string name="parental_warn_minutes">About %1$d minutes left</string>
+    <string name="parental_warn_last">One minute left. Finish this, then a break.</string>
     <string name="parental_lock_nowatch_title">No watching today</string>
     <string name="parental_hours">%1$d h</string>
     <string name="parental_minutes">%1$d min</string>

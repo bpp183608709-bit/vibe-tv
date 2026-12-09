@@ -86,6 +86,8 @@ object ParentalClock {
             // video app that is counting (docs/PARENTAL.md, 锁屏实现).
             if (Parental.ui.locked) {
                 LockActivity.bringUp(context)
+                // The plate before the lock has done its job, or never will.
+                LimitNotice.clear()
                 // The lock is one of the two moments the parent page is likely to be opened, so the
                 // viewing counter is pushed then instead of waiting for the half hour
                 // (docs/PARENTAL.md, 家长 H5: 周报).
@@ -95,6 +97,9 @@ object ParentalClock {
                 }
             } else {
                 lastLocked = false
+                // Five minutes and one minute before the lock, over whatever is playing: the clock
+                // already knows what is left (2026-12-09, Parental.untilLockMs).
+                LimitNotice.tick(context, Parental.untilLockMs(now))
             }
             // The five-minute settings poll and the half-hour counter, both rated inside.
             QuizSync.tick(context)

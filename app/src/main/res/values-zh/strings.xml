@@ -265,6 +265,8 @@
     <string name="parental_unlimited">不限</string>
     <string name="parental_nowatch">不可看</string>
     <string name="parental_lock_nowatch">家长把今天设成了不可看，做题也换不到时间。</string>
+    <string name="parental_warn_minutes">还有 %1$d 分钟</string>
+    <string name="parental_warn_last">还有 1 分钟，看完这段就休息</string>
     <string name="parental_lock_nowatch_title">今天不能看电视</string>
     <string name="parental_hours">%1$d 小时</string>
     <string name="parental_minutes">%1$d 分钟</string>

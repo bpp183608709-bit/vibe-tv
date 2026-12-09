@@ -258,6 +258,8 @@
     <string name="parental_unlimited">Шектеусіз</string>
     <string name="parental_nowatch">Көрмейміз</string>
     <string name="parental_lock_nowatch">Ата-ана бүгін көруге тыйым салды; сұрақтармен де уақыт қосуға болмайды.</string>
+    <string name="parental_warn_minutes">Шамамен %1$d минут қалды</string>
+    <string name="parental_warn_last">Бір минут қалды. Осы үзіндіні аяқтап, содан кейін демалыңыз.</string>
     <string name="parental_lock_nowatch_title">Бүгін көру жоқ</string>
     <string name="parental_hours">%1$d сағ</string>
     <string name="parental_minutes">%1$d мин</string>
