@@ -152,9 +152,11 @@ object LimitNotice {
                 PixelFormat.TRANSLUCENT,
             ).apply {
                 gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-                // Above the bottom edge, where subtitles and a player's own bars sit: high enough
-                // to be seen, low enough not to cover the picture's middle.
-                y = dp(96)
+                // Over Home this has to clear the shelf of tiles, which fills the bottom 150–180 dp
+                // (MiTV, 1080p: the row starts about 178 px up); 96 dp sat across the tiles. Over a
+                // video app the same 190 dp is still above the subtitle line and a player's bottom
+                // bar, and well below the picture's middle.
+                y = dp(190)
             }
             runCatching { wm.addView(view, params) }.onFailure {
                 DiagLog.i("could not put up the warning before the lock: ${it.message}")

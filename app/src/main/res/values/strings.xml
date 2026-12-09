@@ -78,8 +78,8 @@
     <string name="wp_wallpaper">Wallpaper</string>
     <string name="wp_weather">Weather</string>
     <string name="wp_weather_none">No weather yet. It loads once the TV is online.</string>
-    <string name="wp_weather_guessed">Located from the network. If that is wrong, scan the code on the right to set your city.</string>
-    <string name="wp_weather_chosen">The city is set on your phone; scan the code on the right to change it.</string>
+    <string name="wp_weather_guessed">Located from the network.</string>
+    <string name="wp_weather_chosen">The city was set by hand.</string>
     <string name="wx_clear">Clear</string>
     <string name="wx_partly_cloudy">Partly Cloudy</string>
     <string name="wx_cloudy">Cloudy</string>
@@ -92,16 +92,13 @@
     <string name="wp_photos_rotate">My Photos, Daily</string>
     <string name="wp_daily_note">Bing\'s photo of the day, changing to the new one every day.</string>
     <string name="wp_photos_rotate_note">A different one of your photos each day.</string>
-    <string name="wp_photo_note">Your photo. Scan the code on the right to send more from your phone.</string>
+    <string name="wp_photo_note">A photo sent from your phone.</string>
     <string name="wp_auto_note">Light taken from the selected app\'s artwork.</string>
     <string name="wp_screensaver">Screensaver</string>
     <string name="ss_follow_hint">Not chosen yet, so it follows the wallpaper: aerial films with the aerial wallpaper, photos with a picture, starting from that picture. Choose one to keep it.</string>
     <string name="ss_aerial">Aerial</string>
     <string name="ss_photos">Photos</string>
     <string name="ss_clock">Clock</string>
-    <string name="wp_phone_title">Set up from a phone or computer</string>
-    <string name="wp_phone_body">Scan the code, or open the address below in a computer\'s browser, to send photos and videos, change app icons and set the weather\'s city. It must be on the same network as the TV.</string>
-    <string name="wp_phone_offline">Connect the TV to a network to set it up from a phone or computer.</string>
     <string name="ss_start">Start Now</string>
     <string name="ss_delay">Start after</string>
     <string name="ss_minutes">%d min</string>
@@ -238,7 +235,7 @@
     <string name="tile_stock_home">TV Home</string>
     <string name="tile_kids">Kids</string>
     <string name="ss_videos">Videos</string>
-    <string name="ss_videos_hint">Add MP4 or MOV films from the phone page. Plays offline; photos are shown when no film can play.</string>
+    <string name="ss_videos_hint">Add MP4 or MOV films. Plays offline; photos are shown when no film can play.</string>
     <string name="ss_system">System</string>
     <string name="ss_system_hint">The TV\'s own screensaver, as it came with the TV (Xiaomi\'s pictures, for one). Aerial shows none of its own.</string>
     <string name="wp_videos_note">Your own videos, sent from the phone, silent and one after another. They move like the aerial films and stop on the frame showing.</string>

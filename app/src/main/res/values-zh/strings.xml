@@ -77,8 +77,8 @@
     <string name="wp_wallpaper">壁纸</string>
     <string name="wp_weather">天气</string>
     <string name="wp_weather_none">还没有天气数据，联网后会自动获取。</string>
-    <string name="wp_weather_guessed">按网络自动定位。不对的话，用手机扫右边的二维码设置城市。</string>
-    <string name="wp_weather_chosen">城市在手机上设置，扫右边的二维码可以更改。</string>
+    <string name="wp_weather_guessed">按网络自动定位。</string>
+    <string name="wp_weather_chosen">城市已手动设置。</string>
     <string name="wx_clear">晴</string>
     <string name="wx_partly_cloudy">多云</string>
     <string name="wx_cloudy">阴</string>
@@ -91,16 +91,13 @@
     <string name="wp_photos_rotate">我的照片 · 每天换</string>
     <string name="wp_daily_note">必应每日一图，每天自动换成当天的。</string>
     <string name="wp_photos_rotate_note">从你的照片里每天换一张。</string>
-    <string name="wp_photo_note">你的照片。用手机扫右边的二维码可以继续添加。</string>
+    <string name="wp_photo_note">你从手机上发来的照片。</string>
     <string name="wp_auto_note">取所选 App 图片里的颜色做背景。</string>
     <string name="wp_screensaver">屏幕保护程序</string>
     <string name="ss_follow_hint">还没选过，跟随壁纸：航拍壁纸配航拍，其他壁纸配照片，并从这张壁纸开始。选一个就固定下来。</string>
     <string name="ss_aerial">航拍</string>
     <string name="ss_photos">照片</string>
     <string name="ss_clock">时钟</string>
-    <string name="wp_phone_title">用手机或电脑设置</string>
-    <string name="wp_phone_body">扫码，或在电脑浏览器打开下面的地址，可以发照片和视频、更换 App 图标、设置天气城市。需要和电视连接同一网络。</string>
-    <string name="wp_phone_offline">电视联网后即可用手机或电脑设置。</string>
     <string name="ss_start">立即开始</string>
     <string name="ss_delay">开始时间</string>
     <string name="ss_minutes">%d 分钟</string>
@@ -237,7 +234,7 @@
     <string name="tile_stock_home">原桌面</string>
     <string name="tile_kids">儿童</string>
     <string name="ss_videos">视频</string>
-    <string name="ss_videos_hint">扫码从手机添加 MP4 或 MOV 视频，离线轮播；没有可播放的视频时显示照片。</string>
+    <string name="ss_videos_hint">从手机页添加 MP4 或 MOV 视频，离线轮播；没有可播放的视频时显示照片。</string>
     <string name="ss_system">系统内置</string>
     <string name="ss_system_hint">用电视自带的屏保（比如小米的那些画面），Aerial 不再显示自己的屏保。</string>
     <string name="wp_videos_note">你从手机发来的视频，静音、一个接一个播放。和航拍一样会动，按键时停在当前画面。</string>
