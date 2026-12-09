@@ -16,8 +16,11 @@ android {
         // Android 5.0. Compose 1.10 and later need 6.0, so the Compose BOM below stays on 1.9.
         minSdk = 21
         targetSdk = 34
-        versionCode = 99
-        versionName = "1.80"
+        // 10000, not 100: the upstream Aerial line is already at 184 and rising, and an official
+        // APK installed over this build would replace it. A four-digit floor keeps this fork ahead
+        // of every upstream versionCode, so Android never accepts that downgrade-like swap.
+        versionCode = 10000
+        versionName = "1.81"
         // `./gradlew -Pdiag ...`: a build for one reporter's TV whose logcat shows no app lines;
         // see system/DiagLog.kt.
         val diag = project.hasProperty("diag")
