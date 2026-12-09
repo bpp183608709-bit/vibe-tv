@@ -1,7 +1,8 @@
 # 上游 Aerial 2.x 与我们的分叉：评估、取舍与可拣选清单
 
-2026-12-09。基线是 Aerial **1.69 / versionCode 85**（上游 `a4df8c5`，2026-11-11 导入），
-本仓库现在 **10000 / 1.81**，上游现在 **2.27 / versionCode 184**（2026-12-08 发布）。
+2026-12-09。分叉点是 Aerial **1.69 / versionCode 85**（上游 `a4df8c5`，2026-11-11 导入），
+本仓库现在 **10000 / 1.81**。本次对标的基线锁定在 **`d38f1f5` = 2.27 / versionCode 184**
+（2026-12-08 11:17），口径与复现方式见 [UPSTREAM-BASELINE.md](UPSTREAM-BASELINE.md)。
 
 - 上游从 1.69 之后走了 **702 个提交 / 291 个文件**；
 - 我们这边 **144 个提交 / 368 个文件**；
@@ -46,7 +47,7 @@
 
 ---
 
-## 2. 本轮已改（4 个提交）
+## 2. 上一轮（移除更新 + 版本号 + 两个能力点，5 个提交）
 
 | 提交 | 内容 |
 |---|---|
@@ -58,6 +59,17 @@
 
 验收：`compileStandardDebugKotlin` 通过、单测 **245 个全过**、`assembleStandardRelease` 出包
 （3 246 868 字节）。**未在电视上验收。**
+
+### 2.1 本轮（2026-12-09 晚，按指令执行）
+
+| 做了什么 | 落点 |
+|---|---|
+| 锁前 5 分钟 / 1 分钟提示 | `Parental.untilLockMs` + `parental/LimitNotice.kt`，`ParentalClock` 每秒读额度；悬浮窗覆盖任何前台应用，锁一出就撤 |
+| 屏保视觉 | 竖幅照片整幅 + 糊底（`Images.decodeWhole`）、Ken Burns `clipToBounds`/`ModulateAlpha`/`Low`、Lite 跳过推近、时钟按 Home 尺寸排版、地名可关、`saverDrift` 改绘制阶段读、Dolby Vision 起幕 0.4s |
+| 内置手机页 | 选 **C**：个性化里的二维码卡片删掉；`assets/web/index.html` 与 `PhoneServer.listen` 保留，老书签仍能打开 |
+| T2 拣选 | 14 条里 12 条 `cherry-pick -x` 落地（2 条冲突后按我们的结构改写），2 条不适用：`d337d47`（我们的 PIN 仍是最后一行）、`5dd8857`（改动落在我们没有的 Kids 解锁块） |
+| T3 拣选 | 取 `9a3bd7c`（光机亮度）；`faa3a93`/`c910cfe`/`f05f411`/`a4ad627` 不取，逐个写在基线文档里 |
+| 基线记录 | [UPSTREAM-BASELINE.md](UPSTREAM-BASELINE.md)：`d38f1f5` = 2.27 / 184 |
 
 ---
 
@@ -82,7 +94,10 @@
 | 位图显存化、掩码 `ALPHA_8`、用完 recycle | `SmoothCorners.kt` + `Images.kt` | 已合 |
 | 天气"有网就读、没网留旧值" | `Weather.kt` | 已合 |
 | 静帧兜底（取不到帧时不黑屏） | `FilmKeyFrame.kt` 依赖 `ScreensaverVideos` 与 `LiveWallpaper` 的重写 | 未取，属 T3 |
-| 屏保时钟/地名开关 | 要新键 + 五语文案，可手写 | 未取，属 T2 |
+| 屏保时钟排版 / 大时钟字距 | `cba1725` + `e72f6ea` | 已合（T2 拣选） |
+| 屏保地名开关 | 新键 + 五语文案，手写 | 已合（`screensaverCaption`） |
+| 竖幅照片整幅显示 | `Images.decodeWhole` + `Wallpapers.saverPicture` | 已合 |
+| 照片屏保的 Ken Burns / 位图 | `clipToBounds`、`ModulateAlpha`、`Low`、`frozenDisplay`、Lite 跳过 | 已合 |
 | 照片屏保全屏时首页停画 | `Screensaver`/`HomeScreen` 交界 | 未取，属 T3 |
 
 ---
@@ -102,8 +117,10 @@
   这才能说"只有一个手机页"。
 - **C（0）**：保留现状，只把电视上指向内置页的入口藏起来（控制中心 → 个性化 里的二维码）。
 
-在 A/B 之间我们还没定，所以本轮**没有动**这一块代码；本轮只去掉了安装页里指向上游
-`aerial.qust.me/update` 的那张二维码。
+**2026-12-09 决定选 C。** 个性化面板里的二维码卡片已删除（`PhoneCard` 一并删掉，连二维码
+生成也不再做）；`PhoneServer.listen` 仍由 Home 启动时拉起，所以已经存过地址的电脑/手机还能
+打开那一页，但电视不再邀请任何人去用它。A/B 都不做：家长与做题只在 `tvparent.vibedemo.cn`，
+手机传照片这条路留着但不宣传。
 
 ---
 
@@ -130,33 +147,35 @@
 
 ### T2 — 可直接 pick（文件不冲突、补丁可应用）
 
-| 提交 | 内容 | 为什么值得 |
+状态：**2026-12-09 已执行**，逐条 `git cherry-pick -x`。
+
+| 提交 | 内容 | 结果 |
 |---|---|---|
-| `f39a5a2` | 每日照片按 Bing 的 UTC 起算，不按中国日期 | 早上 8 点前照片不换的 bug |
-| `cba1725` | 屏保时钟按 Home 尺寸排版再缩放 | 4K/720p 电视上时钟不糊 |
-| `e72f6ea` | 大时钟的切口与字距 | 同上 |
-| `861475e` | 文件夹：把焦点磁贴整行带进视野 | 文件夹里翻不到底 |
-| `dfeba22` | 个性化：左右键在一行两端不串行 | 设置页串行 |
-| `59eabde` | 个性化：说明跟随焦点选项 | 同上 |
-| `d337d47` | 个性化：PIN 与 kids 行不再滚到底 | 我们没 kids，但 PIN 行还在 |
-| `2672c71` | 应用列表补「电视商城」（`com.xiaomi.mitv.shop`） | 小米固件入口查不到 |
-| `157ec3a` | 小米 `xiaomi_picture_backlight` | 亮度条 |
-| `8a48c67` | `devices.json`：VIMGO C1 Pro 忽略系统亮度 | 机型适配 |
-| `2ee442a` | 诊断：守护缺用量统计/监听时说出来 | 排障 |
-| `060bd7e` | 诊断：打印 TCL 开机设置 | 排障 |
-| `a4ad627` | 静帧：回落到电视列出的任意 AOSP 软解 | 乐视取不到帧 |
-| `e468dce` | 上传照片按长边采样解码 | 大图不炸内存 |
-| `5dd8857` | 手机页：PIN 空着点「解锁」把光标放进去 | 内置页若保留则要 |
+| `f39a5a2` | 每日照片按 Bing 的 UTC 起算，不按中国日期 | 取 |
+| `cba1725` | 屏保时钟按 Home 尺寸排版再缩放 | 取 |
+| `e72f6ea` | 大时钟的切口与字距 | 取 |
+| `861475e` | 文件夹：把焦点磁贴整行带进视野 | 取（保留我们的 `moving`/`appearDelayMs`，只加 `showRow(r)`） |
+| `dfeba22` | 个性化：左右键在一行两端不串行 | 取（我们的 `Chip` 多一个 `onFocused`，两处一起改写） |
+| `59eabde` | 个性化：说明跟随焦点选项 | 取（去掉 `Sleep` 那一支） |
+| `d337d47` | 个性化：PIN 与 kids 行不再滚到底 | **不取**：我们 PIN 仍是最后一行，「滚到底」是为了把它下面的说明带进视野 |
+| `2672c71` | 应用列表补「电视商城」（`com.xiaomi.mitv.shop`） | 取（我们的 `UNLISTED_ENTRIES` 只保留电视商城这一条） |
+| `157ec3a` | 小米 `xiaomi_picture_backlight` | 取 |
+| `8a48c67` | `devices.json`：VIMGO C1 Pro 忽略系统亮度 | 取（只加 VIMGO 一条） |
+| `2ee442a` | 诊断：守护缺用量统计/监听时说出来 | 取 |
+| `060bd7e` | 诊断：打印 TCL 开机设置 | 取（`ARCHITECTURE.md` 那段落按上游改写） |
+| `a4ad627` | 静帧：回落到电视列出的任意 AOSP 软解 | **不取**：我们没有 `FilmKeyFrame.kt` |
+| `e468dce` | 上传照片按长边采样解码 | 取 |
+| `5dd8857` | 手机页：PIN 空着点「解锁」把光标放进去 | **不取**：改动落在内置页的 Kids 解锁块，我们没有；入口已按 C 收起 |
 
 ### T3 — 要一并改我们的文件，或需真机
 
-| 提交 | 依赖 |
-|---|---|
-| `f05f411` 苹果航拍走 HTTPS（安卓 5/6） | 依赖 2.x 的 `AerialStream`（+289），我们的还是 1.69 那版 |
-| `faa3a93` 海信系统磁贴的底板 | 依赖 2.x 的 `AppTile`（它删了出场动画，我们保留） |
-| `9a3bd7c` 坚果/微果光机亮度 | 依赖新的 `Brightness` 分层 |
-| `c910cfe` 停下的影片取一张图 | 依赖 `FilmKeyFrame` |
-| 屏保时钟/地名开关 | 新 `AerialSettings` 键 + 五语文案，手写 |
+| 提交 | 依赖 | 结果 |
+|---|---|---|
+| `f05f411` 苹果航拍走 HTTPS（安卓 5/6） | 2.x 的 `AerialStream`（+289） | 不取：我们的 `aerialsOverHttp` 在 5/6 上直接走 HTTP，效果等价 |
+| `faa3a93` 海信系统磁贴的底板 | 2.x 的 `TileArt`/`TileRecipes`（`keepsOwnArt`） | 不取：磁贴链是分叉过的，且没有 VIDAA 机型 |
+| `9a3bd7c` 坚果/微果光机亮度 | 新的 `Brightness` 分层 | **取**：`JmgoDlp` 随提交进来，`ChanghongPicture` 那支不要 |
+| `c910cfe` 停下的影片取一张图 | `FilmKeyFrame` | 不取：同上 |
+| 屏保时钟/地名开关 | 新键 + 五语文案 | **手写**：`screensaverCaption`，一行设置 + 五语文案 |
 
 ### 永不取
 
