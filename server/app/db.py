@@ -24,13 +24,18 @@ functions. Insert-then-select is two round trips and it is fine at this scale.
 from __future__ import annotations
 
 import datetime
+import logging
 import os
 import sqlite3
 import threading
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterator, Sequence
+from typing import Any, Callable, Iterator, Sequence, TypeVar
 from urllib.parse import parse_qs, unquote, urlparse
+
+log = logging.getLogger("aerial.db")
+
+T = TypeVar("T")
 
 DB_DIR = Path(__file__).resolve().parent.parent / "db"
 SQLITE_SCHEMA = DB_DIR / "schema.sqlite.sql"
@@ -118,6 +123,78 @@ class Database:
             self._conn.close()
             self._conn = None
 
+    # ---- the connection can die under us ----
+
+    def _linked(self) -> bool:
+        """Is the driver still holding a socket?
+
+        PyMySQL keeps the object after its socket is gone (`_sock = None`) and answers every later
+        command with `InterfaceError(0, '')`: it never reconnects on its own. One process-wide
+        connection therefore dies with the *database*, not with the request — on 2026-12-09 MySQL
+        restarted at 06:20, and from then on every route that touched a table answered 500 (the
+        parent page's `/v1/auth/me` and login among them, while the static page and the routes that
+        never reach the database carried on looking healthy). Restarting the service was the only
+        cure until this.
+        """
+        if self._conn is None:
+            return False
+        if self.is_sqlite:
+            return True
+        return getattr(self._conn, "_sock", None) is not None
+
+    def _dead(self, exc: BaseException) -> bool:
+        """True when the failure means "this connection is gone", not "this statement is wrong"."""
+        if not self._linked():
+            return True
+        try:
+            import pymysql  # only on the MySQL path
+        except ImportError:  # pragma: no cover - sqlite-only installs
+            return False
+        if isinstance(exc, pymysql.err.InterfaceError):
+            return True
+        if isinstance(exc, pymysql.err.OperationalError):
+            # 2006 server has gone away, 2013 lost connection during query, 2014 commands out of sync
+            # (a half-read result the driver cannot resynchronise), 2055 lost connection.
+            return (exc.args[0] if exc.args else None) in (2006, 2013, 2014, 2055)
+        return False
+
+    def _reconnect(self, why: str) -> None:
+        if self.is_sqlite:
+            return
+        old, self._conn = self._conn, None
+        if old is not None:
+            try:
+                old.close()
+            except Exception:  # noqa: BLE001 - closing a broken socket may raise anything
+                pass
+        self._depth = 0
+        self.connect()
+        log.warning("database connection rebuilt: %s", why)
+
+    def _ensure(self) -> None:
+        if not self._linked():
+            self._reconnect("the driver had no socket")
+
+    def _retry(self, action: Callable[[], T]) -> T:
+        """Run `action` under the lock; if the connection turned out to be gone, rebuild it and run
+        it once more.
+
+        Only reads and single statements go through here. A transaction body is never replayed: it
+        may already have written rows that a second run would write twice.
+
+        The rebuild happens inside the lock on purpose — a second thread must not pick up the
+        half-dead handle while this one is swapping it.
+        """
+        with self._lock:
+            self._ensure()
+            try:
+                return action()
+            except Exception as exc:  # noqa: BLE001 - re-raised unless it is a dead connection
+                if not self._dead(exc):
+                    raise
+                self._reconnect(f"{type(exc).__name__}: {exc}")
+                return action()
+
     def _sql(self, sql: str) -> str:
         # Our SQL never contains a literal '?' inside a string, so a plain swap is safe here. If that
         # ever stops being true, this is the line that breaks, and it breaks loudly.
@@ -126,14 +203,16 @@ class Database:
     # ---- reads ----
 
     def query(self, sql: str, params: Sequence[Any] = ()) -> list[dict]:
-        with self._lock:
+        def once() -> list[dict]:
             cur = self._conn.cursor()
             try:
                 cur.execute(self._sql(sql), tuple(params))
                 rows = cur.fetchall()
             finally:
                 cur.close()
-        return [{key: _plain(value) for key, value in dict(row).items()} for row in rows]
+            return [{key: _plain(value) for key, value in dict(row).items()} for row in rows]
+
+        return self._retry(once)
 
     def query_one(self, sql: str, params: Sequence[Any] = ()) -> dict | None:
         rows = self.query(sql, params)
@@ -159,7 +238,17 @@ class Database:
         with self._lock:
             outermost = self._depth == 0
             if outermost and not self.is_sqlite:
-                self._conn.begin()
+                # A body is not replayed, so the connection has to be good *before* it starts: this
+                # is the only point where rebuilding it costs nothing.
+                self._ensure()
+                try:
+                    self._conn.begin()
+                except Exception as exc:  # noqa: BLE001
+                    if not self._dead(exc):
+                        raise
+                    self._reconnect(f"{type(exc).__name__} on BEGIN: {exc}")
+                    self._ensure()
+                    self._conn.begin()
             self._depth += 1
             cur = self._conn.cursor()
             try:
@@ -168,15 +257,25 @@ class Database:
                     self._conn.commit()
             except Exception:
                 if outermost:
-                    self._conn.rollback()
+                    # A dead connection cannot roll back; swallowing that keeps the original failure
+                    # (the one worth reading in the log) as the one that surfaces.
+                    try:
+                        self._conn.rollback()
+                    except Exception:  # noqa: BLE001
+                        pass
                 raise
             finally:
                 self._depth -= 1
                 cur.close()
 
     def execute(self, sql: str, params: Sequence[Any] = ()) -> int:
-        """Single statement, own transaction. Row count."""
-        with self._lock:
+        """Single statement, own transaction. Row count.
+
+        Safe to replay: a statement whose connection was already gone never reached MySQL, so the
+        retry cannot apply it twice.
+        """
+
+        def once() -> int:
             cur = self._conn.cursor()
             try:
                 cur.execute(self._sql(sql), tuple(params))
@@ -185,9 +284,12 @@ class Database:
             finally:
                 cur.close()
 
+        return self._retry(once)
+
     def insert(self, sql: str, params: Sequence[Any] = ()) -> int:
         """Single INSERT, own transaction. Returns the new auto-increment id, or 0."""
-        with self._lock:
+
+        def once() -> int:
             cur = self._conn.cursor()
             try:
                 cur.execute(self._sql(sql), tuple(params))
@@ -195,6 +297,8 @@ class Database:
                 return int(cur.lastrowid or 0)
             finally:
                 cur.close()
+
+        return self._retry(once)
 
     def lock_clause(self) -> str:
         """Row lock, where the dialect has one. SQLite serialises writers on its own; our global lock

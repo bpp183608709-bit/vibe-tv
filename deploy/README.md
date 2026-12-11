@@ -19,6 +19,15 @@
 （两个端口两套证书就是一个参数），限速在配对接口里，静态文件就三个。真正需要代理的那天
 （多机、灰度、HTTP/2）再回来加，那时它是升级不是返工。
 
+**数据库连接断了要自己接回来。** 全进程只有一条 pymysql 连接（`db.py` 的 `Database`）。MySQL 一重启、
+或者 `KILL` 掉这条连接，pymysql 不会自己重连：它把 `_sock` 置空，之后每条命令都抛
+`InterfaceError(0, '')`，进程不到重启就一直 500。**2026-12-09 06:20 MySQL 重启**之后就是这样：
+家长页打开报错（`/v1/auth/me`、登录都 500），而首页、静态文件、所有不查库的 401 全都正常——
+从外面看"网站是活的"。2026-12-12 加了重建：`Database._ensure()` 发现 `_sock` 没了就重连，
+`query` / `execute` / `insert` 再试一次（事务体不重放，只在 `BEGIN` 之前重连）。
+日志里一句 `database connection rebuilt: …`。**排查提示**：`mysql -N -e "SELECT id,time FROM
+information_schema.processlist WHERE db='quiz'"` 的连接年龄比进程还短，就是刚重建过。
+
 **TLS 握手有 5 秒上限。** `api.py` 的 `_bind` 不再把监听 socket 直接 `wrap_socket`——那种写法把握手
 塞进 `accept()` 且没有超时，一条只连不发数据的连接（扫描器、握手中途被掐断的浏览器）就能把这个端口
 之后的所有请求堵在 backlog 里。2026-11-17 家长页整个不可用就是这条：连接不断，请求全超时。
